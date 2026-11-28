@@ -16,7 +16,9 @@ and `write_mode: merge`. Watermark requires an incremental load, a
 `load.watermark` block, a Delta source, a Silver target, `write_mode: merge`,
 and no `delete_policy`.
 Source paths and format options, target partition configuration, additive
-schema evolution, dependencies, and quality rules are rejected. Only strict
+schema evolution, and dependencies are rejected. Quality rules run only on the
+`load.mode: full` pinned-snapshot path (see [data-quality.md](./data-quality.md));
+the change-detection strategies still reject them. Only strict
 schema is supported: for existing tables, column names and data types must
 match.
 

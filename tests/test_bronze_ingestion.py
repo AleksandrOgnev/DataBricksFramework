@@ -277,6 +277,8 @@ def _definition(
     batch_sequence_column: str | None = None,
 ) -> PipelineDefinition:
     document = json.loads(SAMPLE_PATH.read_text(encoding="utf-8"))
+    # Quality execution is covered in test_quality.py.
+    document["quality_rules"] = []
     document["pipeline"]["enabled"] = enabled
     document["source"]["type"] = source_type
     if path is not None:

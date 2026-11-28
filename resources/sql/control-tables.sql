@@ -72,6 +72,7 @@ CREATE TABLE IF NOT EXISTS <catalog>.<schema>.pipeline_state (
 CREATE TABLE IF NOT EXISTS <catalog>.<schema>.pipeline_quality_results (
   quality_result_id STRING NOT NULL,
   run_id STRING NOT NULL,
+  pipeline_id STRING NOT NULL,
   stage_id STRING NOT NULL,
   rule_id STRING NOT NULL,
   severity STRING NOT NULL,

@@ -2,6 +2,7 @@
 
 from databricks_metadata_etl.metadata.errors import (
     BronzeProcessingError,
+    DataQualityError,
     DeltaRuntimeUnavailableError,
     DuplicateMergeKeyError,
     GoldProcessingError,
@@ -11,6 +12,7 @@ from databricks_metadata_etl.metadata.errors import (
     MetadataValidationError,
     NullMergeKeyError,
     PipelineDisabledError,
+    QualityConfigurationError,
     SchemaContractError,
     SilverProcessingError,
     SourceConfigurationError,
@@ -24,6 +26,7 @@ from databricks_metadata_etl.metadata.validator import MetadataValidator
 
 __all__ = [
     "BronzeProcessingError",
+    "DataQualityError",
     "DeltaRuntimeUnavailableError",
     "DuplicateMergeKeyError",
     "GoldProcessingError",
@@ -36,6 +39,7 @@ __all__ = [
     "NullMergeKeyError",
     "PipelineDisabledError",
     "PipelineDefinition",
+    "QualityConfigurationError",
     "SchemaContractError",
     "SilverProcessingError",
     "SourceConfigurationError",

@@ -7,7 +7,7 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Protocol
+from typing import Any, Protocol, cast
 
 from databricks_metadata_etl.framework.bronze import (
     BATCH_SEQUENCE_COLUMN as _BATCH_SEQUENCE_COLUMN,
@@ -15,6 +15,11 @@ from databricks_metadata_etl.framework.bronze import (
 from databricks_metadata_etl.framework.bronze import (
     DeltaMergeSink,
     _quote_identifier,
+)
+from databricks_metadata_etl.framework.quality import (
+    QualityEngine,
+    QualityRuleResult,
+    apply_quality_gate,
 )
 from databricks_metadata_etl.framework.silver_state import (
     CdfProgressStore,
@@ -192,13 +197,19 @@ class SilverResult:
     source_version: int
     target_table: str
     action: str
+    quality: tuple[QualityRuleResult, ...] = ()
 
 
 class SilverProcessor:
     """Apply approved transformations to a single pinned Delta snapshot."""
 
-    def __init__(self, sink: DeltaMergeSink | None = None) -> None:
+    def __init__(
+        self,
+        sink: DeltaMergeSink | None = None,
+        quality: QualityEngine | None = None,
+    ) -> None:
         self._sink = sink or DeltaMergeSink()
+        self._quality = quality
 
     def process(
         self,
@@ -207,6 +218,7 @@ class SilverProcessor:
         *,
         cdf_state: CdfProgressStore | None = None,
         watermark_state: WatermarkProgressStore | None = None,
+        run_id: str | None = None,
     ) -> SilverResult:
         load = definition.document["load"]
         if not isinstance(load, Mapping):
@@ -247,12 +259,13 @@ class SilverProcessor:
             raise SilverProcessingError(
                 "incremental Silver requires a configured change-detection strategy"
             )
-        return self._process_snapshot(spark, definition)
+        return self._process_snapshot(spark, definition, run_id)
 
     def _process_snapshot(
         self,
         spark: SilverSparkSession,
         definition: PipelineDefinition,
+        run_id: str | None = None,
     ) -> SilverResult:
         if (
             not definition.enabled or definition.source_type != "delta"
@@ -260,8 +273,8 @@ class SilverProcessor:
             or definition.write_mode != "merge" or not definition.primary_key
         ):
             raise SilverProcessingError("Silver requires an enabled full Delta-to-Silver merge")
-        if definition.dependencies or definition.document["quality_rules"]:
-            raise SilverProcessingError("Silver does not execute dependencies or quality rules")
+        if definition.dependencies:
+            raise SilverProcessingError("Silver does not execute dependencies")
 
         source = definition.document["source"]
         target_options = definition.document["target"]
@@ -295,9 +308,14 @@ class SilverProcessor:
             target_schema = {field.name: field.dataType.simpleString() for field in existing.schema.fields}
             if incoming_schema != target_schema:
                 raise SilverProcessingError("Silver source and target column types must match")
-        action = self._sink.write(spark, transformed, definition)
+        outcome = apply_quality_gate(
+            self._quality, cast(Any, spark), cast(Any, transformed), definition, run_id
+        )
+        action = self._sink.write(spark, cast(SilverDataFrame, outcome.dataframe), definition)
         logger.info("Completed Silver pipeline %s on source version %s", definition.pipeline_id, version)
-        return SilverResult(definition.pipeline_id, source_name, version, target, action)
+        return SilverResult(
+            definition.pipeline_id, source_name, version, target, action, outcome.results
+        )
 
     def _process_cdf(
         self,

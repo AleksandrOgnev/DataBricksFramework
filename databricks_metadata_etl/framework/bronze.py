@@ -3,8 +3,13 @@
 import logging
 import re
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Any, Protocol, cast
 
+from databricks_metadata_etl.framework.quality import (
+    QualityEngine,
+    QualityRuleResult,
+    apply_quality_gate,
+)
 from databricks_metadata_etl.framework.schema_contract import (
     column_contracts,
     merge_keys,
@@ -342,6 +347,7 @@ class BronzeResult:
     source_id: str
     target_table: str
     action: str
+    quality: tuple[QualityRuleResult, ...] = ()
 
 
 class BronzeProcessor:
@@ -351,9 +357,11 @@ class BronzeProcessor:
         self,
         connector_factory: SourceConnectorFactory | None = None,
         sink: DeltaBronzeSink | None = None,
+        quality: QualityEngine | None = None,
     ) -> None:
         self._connector_factory = connector_factory or SourceConnectorFactory()
         self._sink = sink or DeltaBronzeSink()
+        self._quality = quality
 
     def process(
         self,
@@ -437,7 +445,10 @@ class BronzeProcessor:
             f"current_timestamp() AS {_quote_identifier('_ingest_timestamp')}",
             *sequence_expressions,
         )
-        action = self._sink.write(spark, enriched, definition)
+        outcome = apply_quality_gate(
+            self._quality, cast(Any, spark), cast(Any, enriched), definition, run_id
+        )
+        action = self._sink.write(spark, cast(DataFrameLike, outcome.dataframe), definition)
         result = BronzeResult(
             pipeline_id=definition.pipeline_id,
             source_id=definition.source_id,
@@ -447,6 +458,7 @@ class BronzeProcessor:
                 f"{definition.target_table}"
             ),
             action=action,
+            quality=outcome.results,
         )
         logger.info(
             "Completed Bronze pipeline %s from source %s with action %s",

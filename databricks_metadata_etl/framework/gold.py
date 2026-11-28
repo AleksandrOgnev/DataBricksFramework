@@ -6,9 +6,14 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol, cast
 
 from databricks_metadata_etl.framework.bronze import DeltaMergeSink
+from databricks_metadata_etl.framework.quality import (
+    QualityEngine,
+    QualityRuleResult,
+    apply_quality_gate,
+)
 from databricks_metadata_etl.framework.scd2 import Scd2MergeSink
 from databricks_metadata_etl.framework.schema_contract import validate_output_schema
 from databricks_metadata_etl.framework.types import DataFrameLike
@@ -74,6 +79,7 @@ class GoldResult:
     model_ref: str
     target_table: str
     action: str
+    quality: tuple[QualityRuleResult, ...] = ()
 
 
 class GoldProcessor:
@@ -84,10 +90,12 @@ class GoldProcessor:
         sql_models: SqlModelRegistry,
         sink: DeltaMergeSink | None = None,
         scd2_sink: Scd2MergeSink | None = None,
+        quality: QualityEngine | None = None,
     ) -> None:
         self._sql_models = sql_models
         self._sink = sink or DeltaMergeSink()
         self._scd2_sink = scd2_sink or Scd2MergeSink()
+        self._quality = quality
 
     def process(
         self,
@@ -95,6 +103,7 @@ class GoldProcessor:
         definition: PipelineDefinition,
         *,
         effective_at: str | None = None,
+        run_id: str | None = None,
     ) -> GoldResult:
         if (
             not definition.enabled
@@ -107,8 +116,8 @@ class GoldProcessor:
             raise GoldProcessingError(
                 "Gold SQL models require an enabled full Delta-to-Gold keyed merge"
             )
-        if definition.dependencies or definition.document["quality_rules"]:
-            raise GoldProcessingError("Gold does not execute dependencies or quality rules")
+        if definition.dependencies:
+            raise GoldProcessingError("Gold does not execute dependencies")
 
         transformations = definition.document["transformations"]
         if not isinstance(transformations, tuple) or len(transformations) != 1:
@@ -170,18 +179,27 @@ class GoldProcessor:
             if isinstance(target_metadata, Mapping)
             else None
         )
+        if history is not None and effective_at is None:
+            raise GoldProcessingError(
+                "SCD2 Gold models require an effective_at timestamp"
+            )
+        # Quarantined keys would look like deletions to an SCD2 expire/fail policy.
+        allow_quarantine = history is None or (
+            isinstance(history, Mapping) and history.get("delete_policy") == "ignore"
+        )
+        outcome = apply_quality_gate(
+            self._quality, cast(Any, spark), cast(Any, dataframe), definition, run_id,
+            allow_quarantine=allow_quarantine,
+        )
+        dataframe = cast(GoldDataFrame, outcome.dataframe)
         if history is not None:
-            if effective_at is None:
-                raise GoldProcessingError(
-                    "SCD2 Gold models require an effective_at timestamp"
-                )
             action = self._scd2_sink.write(
-                spark, dataframe, definition, effective_at
+                spark, dataframe, definition, cast(str, effective_at)
             )
         else:
             self._validate_target_schema(spark, target, dataframe)
             action = self._sink.write(spark, dataframe, definition)
-        return GoldResult(definition.pipeline_id, code_ref, target, action)
+        return GoldResult(definition.pipeline_id, code_ref, target, action, outcome.results)
 
     @staticmethod
     def _validate_target_schema(

@@ -133,6 +133,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from databricks_metadata_etl.framework.bronze import BronzeProcessor
+from databricks_metadata_etl.framework.quality import DeltaQualityResultSink, QualityEngine
 from databricks_metadata_etl.metadata import MetadataManager
 
 metadata = MetadataManager(
@@ -143,10 +144,19 @@ definition = metadata.load_file(
     Path("config/metadata/examples/customers-bronze.json")
 )
 
+# The example declares a quality rule, so a QualityEngine is required.
+quality = QualityEngine(
+    DeltaQualityResultSink("<approved-nonprod-catalog>.<schema>.pipeline_quality_results")
+)
+
 # In a Databricks notebook/job, pass the provided SparkSession as `spark`.
-result = BronzeProcessor().process(spark, definition, str(uuid4()))
+result = BronzeProcessor(quality=quality).process(spark, definition, str(uuid4()))
 print(result.action, result.target_table)
 ```
+
+`BronzeProcessor` evaluates the definition's quality rules immediately before
+the Delta write and fails closed if rules are declared but no engine is
+configured. See [data-quality.md](./data-quality.md).
 
 Replace the catalog and schema with confirmed non-production values before
 running against a workspace. Resolve `connection_ref` through an injected

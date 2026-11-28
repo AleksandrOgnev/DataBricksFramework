@@ -118,7 +118,7 @@ assume a catalog or schema exists.
 | `pipeline_runs` | `run_id` | Runner inserts/updates the lifecycle record and final counts/status. |
 | `pipeline_stage_runs` | `stage_run_id` | Runner records each stage attempt, timing, counts, and sanitized error summary. |
 | `pipeline_state` | `(environment_name, pipeline_id, source_id)` | Incremental state manager reads and advances source progress after successful data commits. One active writer per key. |
-| `pipeline_quality_results` | `quality_result_id` | Quality engine stores a result per evaluated rule and stage. |
+| `pipeline_quality_results` | `quality_result_id` | Quality engine merges one result per evaluated rule, keyed deterministically by run, pipeline, stage, and rule. See [data-quality.md](./data-quality.md). |
 
 Primary/unique keys are documented logical invariants only. Databricks primary,
 foreign-key, and unique constraints are informational rather than enforced;

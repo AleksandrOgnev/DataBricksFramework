@@ -72,6 +72,18 @@ class SchemaContractError(MetadataError):
     """A target schema or SCD contract could not be safely applied."""
 
 
+class QualityConfigurationError(MetadataError):
+    """Quality rule metadata is unsupported or cannot be safely executed."""
+
+
+class DataQualityError(MetadataError):
+    """One or more quality rules failed; the target was not written."""
+
+    def __init__(self, failed_rule_ids: tuple[str, ...]) -> None:
+        self.failed_rule_ids = failed_rule_ids
+        super().__init__("data quality rules failed: " + ", ".join(failed_rule_ids))
+
+
 class NullMergeKeyError(BronzeProcessingError):
     """A source or existing target row contains a null merge key."""
 

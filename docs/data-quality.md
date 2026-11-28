@@ -1,0 +1,155 @@
+# Phase 7: Data quality engine
+
+## Status
+
+Implemented: metadata-driven `not_null`, `unique`, and `accepted_values` rules
+with `warn`, `fail`, and `quarantine` actions, recorded in
+`pipeline_quality_results`. The engine runs in `BronzeProcessor`, the Silver
+`load.mode: full` pinned-snapshot path, and `GoldProcessor`.
+
+Not yet implemented: `referential_integrity` and `custom` rules, and quality
+on the Silver change-detection strategies (`delta_cdf`, `watermark`,
+`batch_sequence`, `hash`, `full_snapshot`), the ordered-batch Bronze Job, and
+Auto Loader. Those paths still reject definitions that declare rules.
+
+On 2026-11-28, [databricks_quality_integration.py](../tests/databricks_quality_integration.py)
+passed on Serverless `DB_DEV` against a Gold keyed merge. It checked the
+warn, quarantine, and fail outcomes, replay with the same run ID, and that the
+target was unchanged after a failed gate.
+
+## Execution model
+
+```text
+processor builds the outgoing DataFrame
+    -> apply_quality_gate (no rules: unchanged; rules but no engine: fail closed)
+    -> QualityEngine.apply
+         1. parse and validate rules against the supported registry
+         2. one SQL pass adds a boolean failure flag per rule
+         3. one aggregate action counts checked and failing rows
+         4. classify each rule (see below)
+         5. any rule failed -> record results, raise DataQualityError (no writes)
+         6. otherwise       -> write quarantined rows, record results,
+                               return the remaining rows
+    -> processor writes approved rows to the target
+```
+
+Rules evaluate the DataFrame that is about to be written. For Bronze this
+includes provenance columns. For an incremental batch, `unique` checks
+uniqueness **within that batch only**, not across the merged table.
+
+### Classification
+
+`threshold` is the maximum tolerated failing-row fraction. A rule *breaches*
+only when `rows_failed / rows_checked > threshold`. Empty input passes.
+
+| Action | No failures | Failures within threshold | Threshold breached |
+|---|---|---|---|
+| `warn` | `passed` | `warned` | `warned` |
+| `fail` | `passed` | `tolerated` (rows are written) | `failed` (run stops) |
+| `quarantine` | `passed` | `quarantined` (rows diverted) | `failed` (run stops) |
+
+`warn` requires `severity: warning`; `fail` and `quarantine` require
+`severity: error`.
+
+## Rule registry
+
+| Type | Columns | Parameters | Failing row |
+|---|---|---|---|
+| `not_null` | one or more | `{}` | any listed column is NULL |
+| `unique` | one or more (composite key) | `{}` | all key columns are non-NULL and the key occurs more than once |
+| `accepted_values` | exactly one | `{"values": [...]}` non-empty, unique scalars | value is non-NULL and not in `values` |
+
+NULLs pass `unique` and `accepted_values`: combine them with `not_null` when
+NULLs are not allowed. Accepted values are bound as SQL named parameters and
+never interpolated into SQL text. Rule columns must exist in the outgoing
+DataFrame, and input columns must not use the reserved `_dq_` prefix.
+
+Example:
+
+```json
+{
+  "id": "status_known",
+  "stage": "silver",
+  "type": "accepted_values",
+  "columns": ["status"],
+  "severity": "error",
+  "action": "quarantine",
+  "threshold": 0.01,
+  "parameters": {"values": ["active", "closed"]}
+}
+```
+
+## Quarantine
+
+Quarantined rows go to the sibling Delta table `<target>_quarantine` in the
+target schema, with every data column plus `_dq_rule_ids` (array of the
+quarantine rules the row failed), `_dq_run_id`, and `_dq_quarantined_at`.
+The table is created on first use. Later writes use Delta `replaceWhere` on
+`_dq_run_id`, so retrying the same run ID replaces that run's rows instead of
+duplicating them. A retry with a *new* run ID adds new rows.
+
+Quarantine is rejected for writes that delete or expire target rows missing
+from the input, because quarantined keys would be treated as deletions. This
+covers Gold SCD2 with `delete_policy` `expire` or `fail`. SCD2 with `ignore`
+and keyed merges are allowed.
+
+Quarantined rows can contain sensitive source data. The quarantine table
+inherits the target schema's Unity Catalog permissions: grant access and set
+retention deliberately, and assign an owner to triage it.
+
+## Results table
+
+`DeltaQualityResultSink` creates `pipeline_quality_results` if absent (the
+same columns as [control-tables.sql](../resources/sql/control-tables.sql))
+and MERGEs one row per rule using a deterministic `quality_result_id` derived
+from run ID, pipeline ID, stage, and rule ID, so replaying a run is
+idempotent. `pipeline_id` was added to the Phase 2 table because a Lakeflow
+`{{job.run_id}}` is shared by all tasks of a multi-task job. Results contain
+counts and the failing fraction, never row values.
+
+Results are written before `DataQualityError` is raised, so failed gates are
+auditable. Writes to the results, quarantine, and target tables are separate
+Delta transactions, not one atomic commit.
+
+## Configuration
+
+```python
+from databricks_metadata_etl.framework.gold import GoldProcessor, SqlModelRegistry
+from databricks_metadata_etl.framework.quality import DeltaQualityResultSink, QualityEngine
+
+quality = QualityEngine(DeltaQualityResultSink("<catalog>.<schema>.pipeline_quality_results"))
+result = GoldProcessor(registry, quality=quality).process(spark, definition, run_id="<job-run-id>")
+for rule in result.quality:
+    print(rule.rule_id, rule.status, rule.rows_failed)
+```
+
+Run IDs must be 1-128 letters, digits, `_`, or `-`. The Gold and Silver Jobs
+accept `--quality-results-table` and `--run-id`; the Gold Bundle passes
+`{{job.run_id}}` and the `gold_quality_results_table` variable.
+
+## Cost and consistency
+
+Each gated write adds one aggregate Spark action over the outgoing data. The
+target write recomputes the flags, and `unique` adds a window partitioned by
+the key. The DataFrame is not cached, so the counting pass and the write each
+read their inputs. Silver reads a pinned source version, so both passes see
+the same data. Gold and Bronze inputs are not pinned: if they change between
+the passes, the recorded results can differ from the rows written. Serialize
+writers to those inputs. Serverless compute supports `df.cache()` with
+snapshot semantics
+([docs](https://learn.microsoft.com/en-us/azure/databricks/compute/serverless/dataframe-cache)),
+which could close this gap and avoid recomputation. It has not been adopted or
+verified here yet. Measure before enabling many rules on high-volume tables.
+
+## Tests
+
+[test_quality.py](../tests/test_quality.py) covers rule parsing,
+classification, fail-closed behavior, parameter binding, and quarantine
+routing with structural test doubles. The live check above requires the
+`DB_DEV` profile and table-creation permission in its current schema; all of
+its tables are dropped afterwards:
+
+```powershell
+$env:PYTHONPATH = (Get-Location).Path
+uv run python tests\databricks_quality_integration.py
+```

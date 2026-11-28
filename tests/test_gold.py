@@ -11,6 +11,7 @@ from databricks_metadata_etl.metadata import (
     GoldProcessingError,
     MetadataManager,
     MetadataValidationError,
+    QualityConfigurationError,
     SchemaContractError,
 )
 
@@ -116,6 +117,21 @@ def test_sql_model_loads_allowlisted_file_and_binds_arguments():
     assert "FROM silver_customers" in spark.models[0]
     assert spark.arguments == [{}]
     assert len(sink.writes) == 1
+
+
+def test_quality_rules_without_engine_fail_closed_before_write():
+    document = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    document["quality_rules"] = [{
+        "id": "customer_id_required", "stage": "gold", "type": "not_null",
+        "columns": ["customer_id"], "severity": "error", "action": "fail",
+        "threshold": 0.0, "parameters": {},
+    }]
+    sink = FakeSink()
+    registry = SqlModelRegistry(MODEL_ROOT, {MODEL_REF})
+
+    with pytest.raises(QualityConfigurationError, match="no QualityEngine"):
+        GoldProcessor(registry, sink).process(FakeSpark(), definition(document))
+    assert sink.writes == []
 
 
 def test_sql_model_registers_additional_metadata_inputs_and_scalar_arguments():

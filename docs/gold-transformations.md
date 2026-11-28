@@ -10,9 +10,10 @@ query.
 
 The initial implementation supports one SQL model per pipeline, a Delta primary
 source, optional named Delta inputs, a `full` load, and a keyed merge into a
-strict-schema Gold Delta target. Dependencies and quality rules remain declared
-metadata but are rejected by the standalone processor until the orchestrator and
-quality engine own their execution.
+strict-schema Gold Delta target. Quality rules run before the write (see
+[data-quality.md](./data-quality.md)). Dependencies remain declared metadata but
+are rejected by the standalone processor until the orchestrator owns their
+execution.
 
 ## SQL model contract
 
@@ -139,8 +140,8 @@ nullable are now wrapped so that their nullability matches the contract.
 
 ## Future extensions
 
-The implementation intentionally does not yet execute dependencies or quality
-rules, resolve environment-specific input mappings, refresh materialized views,
-or support Gold incremental processing. Those responsibilities require the
-pipeline orchestrator, quality engine, and control-plane run state.
+The implementation intentionally does not yet execute dependencies, resolve
+environment-specific input mappings, refresh materialized views, or support
+Gold incremental processing. Those responsibilities require the pipeline
+orchestrator and control-plane run state.
 

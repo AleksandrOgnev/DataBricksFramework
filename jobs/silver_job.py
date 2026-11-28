@@ -4,6 +4,7 @@ import argparse
 from pathlib import Path
 from typing import cast
 
+from databricks_metadata_etl.framework.quality import DeltaQualityResultSink, QualityEngine
 from databricks_metadata_etl.framework.silver import SilverProcessor
 from databricks_metadata_etl.framework.silver_state import (
     DeltaCdfProgressStore,
@@ -20,6 +21,11 @@ def main() -> None:
         "catalog", "target-schema", "table", "state-table",
     ):
         parser.add_argument(f"--{argument}", required=True)
+    parser.add_argument("--run-id", default=None)
+    parser.add_argument(
+        "--quality-results-table", default="",
+        help="Three-part pipeline_quality_results table; required when rules exist.",
+    )
     args = parser.parse_args()
 
     schema_path = Path(args.schema_path)
@@ -60,8 +66,14 @@ def main() -> None:
     )
     if strategy == "batch_sequence":
         watermark_state = DeltaWatermarkProgressStore(spark, **stream, watermark_type="integer")
-    result = SilverProcessor().process(
-        spark, definition, cdf_state=cdf_state, watermark_state=watermark_state
+    quality = (
+        QualityEngine(DeltaQualityResultSink(args.quality_results_table))
+        if args.quality_results_table
+        else None
+    )
+    result = SilverProcessor(quality=quality).process(
+        spark, definition, cdf_state=cdf_state, watermark_state=watermark_state,
+        run_id=args.run_id,
     )
     print(
         f"Silver pipeline {result.pipeline_id}: {result.action} {result.target_table}; "

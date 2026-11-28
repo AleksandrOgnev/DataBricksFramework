@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import cast
 
 from databricks_metadata_etl.framework.gold import GoldProcessor, SqlModelRegistry
+from databricks_metadata_etl.framework.quality import DeltaQualityResultSink, QualityEngine
 from databricks_metadata_etl.metadata import MetadataManager
 
 
@@ -17,6 +18,11 @@ def main() -> None:
         parser.add_argument(f"--{argument}", required=True)
     parser.add_argument("--allowed-code-ref", action="append", required=True)
     parser.add_argument("--effective-at", required=False)
+    parser.add_argument("--run-id", default=None)
+    parser.add_argument(
+        "--quality-results-table", default="",
+        help="Three-part pipeline_quality_results table; required when rules exist.",
+    )
     args = parser.parse_args()
 
     registry = SqlModelRegistry(
@@ -39,8 +45,13 @@ def main() -> None:
     from pyspark.sql import SparkSession
 
     spark = SparkSession.builder.getOrCreate()
-    result = GoldProcessor(registry).process(
-        spark, definition, effective_at=args.effective_at
+    quality = (
+        QualityEngine(DeltaQualityResultSink(args.quality_results_table))
+        if args.quality_results_table
+        else None
+    )
+    result = GoldProcessor(registry, quality=quality).process(
+        spark, definition, effective_at=args.effective_at or None, run_id=args.run_id
     )
     print(
         f"Gold pipeline {result.pipeline_id}: {result.action} {result.target_table} "

@@ -33,6 +33,11 @@ variables:
   gold_effective_at:
     description: ISO-8601 effective timestamp required by SCD2 models.
     default: ""
+  gold_quality_results_table:
+    description: >-
+      Three-part pipeline_quality_results table. Required when the definition
+      declares quality rules; created on first use if absent.
+    default: ""
 
 resources:
   jobs:
@@ -63,6 +68,10 @@ resources:
               - ${var.gold_model_ref}
               - --effective-at
               - ${var.gold_effective_at}
+              - --run-id
+              - "{{job.run_id}}"
+              - --quality-results-table
+              - ${var.gold_quality_results_table}
       environments:
         - environment_key: gold
           spec:
