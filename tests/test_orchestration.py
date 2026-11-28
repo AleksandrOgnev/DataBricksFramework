@@ -1,0 +1,139 @@
+"""Tests for load-group dependency inference, environment mapping, and job generation."""
+
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from databricks_metadata_etl.orchestration.environment import (
+    EnvironmentConfigurationError,
+    SchemaMapping,
+    load_environment,
+    resolve_document,
+)
+from databricks_metadata_etl.orchestration.generator import (
+    RepositoryLayout,
+    generate_all,
+    generate_job,
+    load_definitions,
+    validate_environment,
+)
+from databricks_metadata_etl.orchestration.graph import (
+    LoadGroup,
+    LoadGroupError,
+    build_graph,
+    undeclared_table_references,
+)
+
+ROOT = Path(__file__).resolve().parents[1]
+LAYOUT = RepositoryLayout.default(ROOT)
+DEFINITIONS = load_definitions(LAYOUT)
+DEV = load_environment(ROOT / "config" / "environments" / "dev.yaml")
+
+
+def group(*pipelines):
+    return LoadGroup("test_group", "", tuple(pipelines))
+
+
+def test_dependencies_are_inferred_from_declared_lineage():
+    tasks = build_graph(
+        group("customers_gold", "customers_silver_hash", "customers_autoloader_ingest",
+              "fact_orders_gold"),
+        DEFINITIONS,
+    )
+
+    assert [(t.pipeline_id, t.depends_on) for t in tasks] == [
+        ("customers_autoloader_ingest", ()),
+        ("customers_silver_hash", ("customers_autoloader_ingest",)),
+        ("customers_gold", ("customers_silver_hash",)),
+        ("fact_orders_gold", ()),
+    ]
+    assert tasks[-1].external_inputs == ("example_catalog.silver.orders",)
+
+
+def test_two_writers_of_one_table_are_rejected():
+    with pytest.raises(LoadGroupError, match="one writer"):
+        build_graph(group("customers_silver_hash", "customers_silver_watermark"), DEFINITIONS)
+
+
+def test_explicit_dependency_outside_the_group_is_rejected():
+    path, definition = DEFINITIONS["customers_gold"]
+    definitions = {**DEFINITIONS, "customers_gold": (path, replace(
+        definition, dependencies=("customers_silver_hash",)
+    ))}
+
+    with pytest.raises(LoadGroupError, match="not in load group"):
+        build_graph(group("customers_gold"), definitions)
+
+
+def test_dependency_cycles_are_rejected():
+    path, silver = DEFINITIONS["customers_silver_hash"]
+    definitions = {**DEFINITIONS, "customers_silver_hash": (path, replace(
+        silver, dependencies=("customers_gold",)
+    ))}
+
+    with pytest.raises(LoadGroupError, match="cycle among: customers_gold, customers_silver_hash"):
+        build_graph(group("customers_silver_hash", "customers_gold"), definitions)
+
+
+def test_ordered_batch_bronze_cannot_run_unattended():
+    with pytest.raises(LoadGroupError, match="caller-supplied batches"):
+        build_graph(group("customers_incremental_ingest"), DEFINITIONS)
+
+
+def test_environment_maps_targets_sources_and_model_inputs():
+    _, gold = DEFINITIONS["customers_gold"]
+    document = gold.to_dict()
+    document["transformations"][0]["parameters"]["inputs"] = {
+        "orders": "example_catalog.silver.orders"
+    }
+
+    resolved = resolve_document(document, DEV)
+
+    assert resolved["source"]["object"] == "alekscatalog.aleksschema.slv_customers"
+    assert resolved["target"]["table"] == "gld_customer_summary"
+    assert resolved["transformations"][0]["parameters"]["inputs"] == {
+        "orders": "alekscatalog.aleksschema.slv_orders"
+    }
+    with pytest.raises(EnvironmentConfigurationError, match="does not map logical schema"):
+        DEV.physical_table("other_catalog.silver.customers")
+
+
+def test_environment_rejects_targets_that_collide_after_mapping():
+    shared = SchemaMapping("alekscatalog", "aleksschema")
+    environment = replace(DEV, schemas={**DEV.schemas, "example_catalog.bronze": shared,
+                                        "example_catalog.silver": shared})
+    test_group = group("customers_autoloader_ingest", "customers_silver_hash")
+    tasks = build_graph(test_group, DEFINITIONS)
+
+    with pytest.raises(LoadGroupError, match="both map to"):
+        validate_environment(test_group, tasks, environment, LAYOUT.schema_path)
+
+
+def test_generated_job_skips_only_dependents_and_deploys_triggers_paused():
+    test_group = LoadGroup("customers_daily", "", ("customers_autoloader_ingest",
+                                                   "customers_silver_hash"))
+    document = generate_job(test_group, build_graph(test_group, DEFINITIONS), [DEV], LAYOUT)
+
+    job = document["resources"]["jobs"]["load_group_customers_daily"]
+    silver = job["tasks"][1]
+    assert silver["depends_on"] == [{"task_key": "customers_autoloader_ingest"}]
+    assert silver["run_if"] == "ALL_SUCCESS"
+    assert "{{job.run_id}}" in silver["spark_python_task"]["parameters"]
+    trigger = document["targets"]["dev"]["resources"]["jobs"]["load_group_customers_daily"]
+    assert trigger["trigger"]["pause_status"] == "PAUSED"
+
+
+def test_committed_generated_jobs_are_current():
+    outputs, _ = generate_all(LAYOUT)
+
+    stale = [p.name for p, text in outputs.items() if p.read_text(encoding="utf-8") != text]
+    assert not stale, "run: python -m databricks_metadata_etl.orchestration.generator"
+
+
+def test_sql_lineage_guard_reports_direct_table_names_only_in_code():
+    sql = """-- reads main.sales.orders in a comment
+    SELECT o.id, 'cat.sch.tbl' AS literal
+    FROM orders o JOIN main.sales.customers c ON o.id = c.id"""
+
+    assert undeclared_table_references(sql) == ("main.sales.customers",)

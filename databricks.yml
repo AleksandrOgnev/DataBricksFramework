@@ -5,16 +5,18 @@
 bundle:
   name: DB
 
+# Load-group jobs generated from metadata; regenerate instead of editing.
+include:
+  - resources/generated/*.yml
+
 sync:
   exclude:
     - .github/**
     - .vscode/**
     - "**/__pycache__/**"
-    - databricks_metadata_etl.egg-info/**
     - docs/**
     - resources/**
     - tests/**
-    - "*.bak"
     - uv.lock
 
 variables:

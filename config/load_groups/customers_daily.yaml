@@ -1,0 +1,12 @@
+# Pipelines started together by one trigger. Order is not listed here: it is
+# inferred from each pipeline's declared sources and Gold model inputs, plus any
+# explicit pipeline.dependencies.
+id: customers_daily
+description: Customer and order domain, from landed customer files to Gold.
+pipelines:
+  - customers_autoloader_ingest
+  - customers_silver_hash
+  - customers_gold
+  - customers_gold_scd2
+  - orders_silver_full_snapshot
+  - fact_orders_gold

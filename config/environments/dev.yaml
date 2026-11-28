@@ -1,0 +1,33 @@
+# Development environment: maps logical metadata names to the shared dev schema.
+# The file name must match a Bundle target (databricks bundle deploy -t dev).
+# Contains locations only; never credentials.
+name: dev
+
+# Logical catalog.schema -> physical schema. Dev uses one schema, so each
+# layer gets a table prefix to keep Bronze, Silver, and Gold names distinct.
+schemas:
+  example_catalog.bronze:
+    schema: alekscatalog.aleksschema
+    table_prefix: brz_
+  example_catalog.silver:
+    schema: alekscatalog.aleksschema
+    table_prefix: slv_
+  example_catalog.gold:
+    schema: alekscatalog.aleksschema
+    table_prefix: gld_
+
+# Run log, quality results, and per-pipeline progress tables.
+control_schema: alekscatalog.aleksschema
+
+# Auto Loader checkpoints and schema locations: <storage_root>/<pipeline_id>/...
+storage_root: /Volumes/alekscatalog/aleksschema/alexvolume/_framework
+
+# connection_ref -> landing location for file sources.
+connections:
+  customer_landing_path: /Volumes/alekscatalog/aleksschema/alexvolume/landing/customers/
+
+# One trigger per load group. Deployed paused unless paused: false is reviewed in.
+triggers:
+  customers_daily:
+    file_arrival:
+      url: /Volumes/alekscatalog/aleksschema/alexvolume/landing/customers/
