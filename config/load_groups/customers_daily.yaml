@@ -5,7 +5,7 @@ id: customers_daily
 description: Customer and order domain, from landed customer files to Gold.
 pipelines:
   - customers_autoloader_ingest
-  - customers_silver_hash
+  - customers_silver_full_snapshot
   - customers_gold
   - customers_gold_scd2
   - orders_silver_full_snapshot

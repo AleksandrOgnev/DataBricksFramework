@@ -84,3 +84,30 @@ CREATE TABLE IF NOT EXISTS <catalog>.<schema>.pipeline_quality_results (
   evaluated_at TIMESTAMP NOT NULL,
   message STRING
 );
+
+-- Phase 8 append-only run log, written with blind INSERTs only (never UPDATE
+-- or MERGE), so parallel load-group tasks cannot conflict on it. Created on
+-- first use by the task runner with this definition. See docs/orchestration.md.
+CREATE TABLE IF NOT EXISTS <catalog>.<schema>.pipeline_run_events (
+  event_id STRING NOT NULL,
+  event_type STRING NOT NULL,
+  event_time TIMESTAMP NOT NULL,
+  environment STRING NOT NULL,
+  load_group STRING,
+  job_run_id STRING NOT NULL,
+  task_run_id STRING,
+  pipeline_id STRING NOT NULL,
+  definition_version STRING NOT NULL,
+  layer STRING NOT NULL,
+  target_table STRING NOT NULL,
+  action STRING,
+  rows_inserted BIGINT,
+  rows_updated BIGINT,
+  rows_deleted BIGINT,
+  rows_quarantined BIGINT,
+  target_version BIGINT,
+  quality_status STRING,
+  duration_ms BIGINT,
+  error_class STRING,
+  error_message STRING
+);

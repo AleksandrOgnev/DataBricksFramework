@@ -407,7 +407,13 @@ def apply_quality_gate(
 
 
 class DeltaQualityResultSink:
-    """Idempotently MERGE rule results into ``pipeline_quality_results``."""
+    """Append rule results to ``pipeline_quality_results`` with blind INSERTs.
+
+    Parallel load-group tasks write this table concurrently; blind appends
+    cannot conflict, whereas MERGE reads the table and can. Replays append
+    rows with the same deterministic ``quality_result_id``; the
+    ``v_pipeline_quality_results`` view keeps the latest one.
+    """
 
     COLUMNS = (
         ("quality_result_id", "STRING"),
@@ -443,12 +449,7 @@ class DeltaQualityResultSink:
     ) -> None:
         if not results:
             return
-        columns_ddl = ", ".join(
-            f"{name} {data_type}{'' if name in self._NULLABLE else ' NOT NULL'}"
-            for name, data_type in self.COLUMNS
-        )
-        spark.sql(f"CREATE TABLE IF NOT EXISTS {self._table} ({columns_ddl}) USING DELTA")
-
+        self.ensure_table(spark)
         evaluated_at = datetime.now(UTC).replace(tzinfo=None).isoformat(sep=" ")
         args: dict[str, object] = {}
         rows = []
@@ -480,14 +481,19 @@ class DeltaQualityResultSink:
                 markers.append(f"CAST(:{marker} AS {data_type})")
             rows.append(f"({', '.join(markers)})")
         names = ", ".join(name for name, _ in self.COLUMNS)
-        spark.sql(
-            f"""MERGE INTO {self._table} AS target
-USING (SELECT * FROM VALUES {', '.join(rows)} AS source({names})) AS source
-ON target.quality_result_id = source.quality_result_id
-WHEN MATCHED THEN UPDATE SET *
-WHEN NOT MATCHED THEN INSERT *""",
-            args,
+        spark.sql(f"INSERT INTO {self._table} ({names}) VALUES {', '.join(rows)}", args)
+
+    def ensure_table(self, spark: QualitySparkSession) -> None:
+        columns_ddl = ", ".join(
+            f"{name} {data_type}{'' if name in self._NULLABLE else ' NOT NULL'}"
+            for name, data_type in self.COLUMNS
         )
+        try:
+            spark.sql(f"CREATE TABLE IF NOT EXISTS {self._table} ({columns_ddl}) USING DELTA")
+        except Exception:
+            # Parallel tasks may race to create the table; losing the race is fine.
+            if not spark.catalog.tableExists(self._table.replace("`", "")):
+                raise
 
 
 class DeltaQuarantineSink:

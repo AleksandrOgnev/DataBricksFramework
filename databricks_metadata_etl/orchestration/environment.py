@@ -19,7 +19,10 @@ from databricks_metadata_etl.metadata.errors import MetadataError
 from databricks_metadata_etl.metadata.loader import MetadataLoader
 
 _IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
-_ENVIRONMENT_KEYS = {"name", "schemas", "control_schema", "storage_root", "connections", "triggers"}
+_ENVIRONMENT_KEYS = {
+    "name", "schemas", "control_schema", "control_table_prefix", "storage_root",
+    "connections", "triggers",
+}
 
 
 class EnvironmentConfigurationError(MetadataError):
@@ -44,6 +47,7 @@ class EnvironmentConfig:
     storage_root: str
     connections: Mapping[str, str]
     triggers: Mapping[str, Mapping[str, object]]
+    control_table_prefix: str = ""
 
     def physical_table(self, logical: str) -> str:
         """Map ``catalog.schema.table`` to its physical three-part name."""
@@ -61,9 +65,10 @@ class EnvironmentConfig:
         return f"{mapping.catalog}.{mapping.schema}.{mapping.table_prefix}{parts[2]}"
 
     def control_table(self, table: str) -> str:
-        if not _IDENTIFIER.fullmatch(table):
-            raise EnvironmentConfigurationError(f"control table {table!r} is not an identifier")
-        return f"{self.control_catalog}.{self.control_schema}.{table}"
+        name = self.control_table_prefix + table
+        if not _IDENTIFIER.fullmatch(name):
+            raise EnvironmentConfigurationError(f"control table {name!r} is not an identifier")
+        return f"{self.control_catalog}.{self.control_schema}.{name}"
 
     def connection(self, connection_ref: str) -> str:
         try:
@@ -116,6 +121,13 @@ def load_environment(path: Path) -> EnvironmentConfig:
     if not isinstance(control, str) or not _is_schema_name(control):
         raise EnvironmentConfigurationError(f"{path.name}: control_schema must be catalog.schema")
     control_catalog, control_schema = control.split(".")
+    control_prefix = document.get("control_table_prefix", "")
+    if not isinstance(control_prefix, str) or (
+        control_prefix and not _IDENTIFIER.fullmatch(control_prefix)
+    ):
+        raise EnvironmentConfigurationError(
+            f"{path.name}: control_table_prefix must be an identifier prefix"
+        )
 
     storage_root = document.get("storage_root")
     if not isinstance(storage_root, str) or not storage_root.startswith("/Volumes/"):
@@ -144,6 +156,7 @@ def load_environment(path: Path) -> EnvironmentConfig:
         storage_root.rstrip("/"),
         cast(Mapping[str, str], dict(connections)),
         cast(Mapping[str, Mapping[str, object]], dict(triggers)),
+        control_prefix,
     )
 
 

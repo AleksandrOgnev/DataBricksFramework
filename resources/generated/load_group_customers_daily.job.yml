@@ -32,9 +32,11 @@ resources:
           - customers_daily
           - --run-id
           - '{{job.run_id}}'
+          - --task-run-id
+          - '{{task.run_id}}'
           - --effective-at
           - '{{job.start_time.iso_datetime}}'
-      - task_key: customers_silver_hash
+      - task_key: customers_silver_full_snapshot
         description: 'silver: example_catalog.silver.customers'
         depends_on:
         - task_key: customers_autoloader_ingest
@@ -48,7 +50,7 @@ resources:
           - --schema-path
           - ${workspace.file_path}/config/metadata/schemas/pipeline-definition.schema.json
           - --definition-path
-          - ${workspace.file_path}/config/metadata/examples/customers-silver-hash.json
+          - ${workspace.file_path}/config/metadata/examples/customers-silver-full-snapshot.json
           - --environment-path
           - ${workspace.file_path}/config/environments/${bundle.target}.yaml
           - --sql-model-root
@@ -57,12 +59,14 @@ resources:
           - customers_daily
           - --run-id
           - '{{job.run_id}}'
+          - --task-run-id
+          - '{{task.run_id}}'
           - --effective-at
           - '{{job.start_time.iso_datetime}}'
       - task_key: customers_gold
         description: 'gold: example_catalog.gold.customer_summary'
         depends_on:
-        - task_key: customers_silver_hash
+        - task_key: customers_silver_full_snapshot
         run_if: ALL_SUCCESS
         environment_key: framework
         timeout_seconds: 3600
@@ -82,12 +86,14 @@ resources:
           - customers_daily
           - --run-id
           - '{{job.run_id}}'
+          - --task-run-id
+          - '{{task.run_id}}'
           - --effective-at
           - '{{job.start_time.iso_datetime}}'
       - task_key: customers_gold_scd2
         description: 'gold: example_catalog.gold.dim_customer_scd2'
         depends_on:
-        - task_key: customers_silver_hash
+        - task_key: customers_silver_full_snapshot
         run_if: ALL_SUCCESS
         environment_key: framework
         timeout_seconds: 3600
@@ -107,6 +113,8 @@ resources:
           - customers_daily
           - --run-id
           - '{{job.run_id}}'
+          - --task-run-id
+          - '{{task.run_id}}'
           - --effective-at
           - '{{job.start_time.iso_datetime}}'
       - task_key: orders_silver_full_snapshot
@@ -129,6 +137,8 @@ resources:
           - customers_daily
           - --run-id
           - '{{job.run_id}}'
+          - --task-run-id
+          - '{{task.run_id}}'
           - --effective-at
           - '{{job.start_time.iso_datetime}}'
       - task_key: fact_orders_gold
@@ -154,6 +164,8 @@ resources:
           - customers_daily
           - --run-id
           - '{{job.run_id}}'
+          - --task-run-id
+          - '{{task.run_id}}'
           - --effective-at
           - '{{job.start_time.iso_datetime}}'
       environments:

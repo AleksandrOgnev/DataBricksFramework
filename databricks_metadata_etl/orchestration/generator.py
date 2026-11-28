@@ -164,6 +164,7 @@ def generate_job(
                 "--sql-model-root", f"{files}/{layout.relative(layout.sql_model_root)}",
                 "--load-group", group.group_id,
                 "--run-id", "{{job.run_id}}",
+                "--task-run-id", "{{task.run_id}}",
                 "--effective-at", "{{job.start_time.iso_datetime}}",
             ],
         }

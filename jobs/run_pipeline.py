@@ -17,6 +17,7 @@ def main() -> None:
     ):
         parser.add_argument(f"--{argument}", required=True)
     parser.add_argument("--effective-at", default=None)
+    parser.add_argument("--task-run-id", default=None)
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO)
 
@@ -39,6 +40,8 @@ def main() -> None:
         sql_model_root=sql_model_root,
         run_id=args.run_id,
         effective_at=args.effective_at or None,
+        load_group=args.load_group,
+        task_run_id=args.task_run_id,
     )
     print(
         f"Load group {args.load_group}: {result.pipeline_id} ({result.layer}) "

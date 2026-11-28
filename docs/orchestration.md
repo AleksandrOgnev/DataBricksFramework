@@ -2,14 +2,21 @@
 
 ## Status
 
-Increment 1, load groups and generated jobs, is implemented. On 2026-11-28,
-`databricks bundle validate --strict` accepted the generated job for `dev`.
-It has not been deployed or run.
+Implemented:
 
-Next increments: an append-only run log with write metrics and load
-dashboards (increment 2), and Gold compute and clustering tuning
-(increment 3). Gold refresh strategies (window replace, materialized views,
-changed keys) follow as a separate step.
+- **Increment 1, load groups and generated jobs.** On 2026-11-28,
+  `databricks bundle validate --strict` accepted the generated job for `dev`.
+  It has not been deployed or run as a job.
+- **Increment 2, the append-only run log, write metrics, and load overview
+  views.** On 2026-11-28,
+  [databricks_orchestration_integration.py](../tests/databricks_orchestration_integration.py)
+  passed on Serverless `DB_DEV`. It ran the real task runner in dependency
+  order for two loads and one failing quality gate, then checked the Delta
+  write metrics, the events, and the views. All test tables were dropped.
+
+Next: Gold compute and clustering tuning (increment 3). Gold refresh
+strategies (window replace, materialized views, changed keys) follow as a
+separate step.
 
 ## Load groups
 
@@ -21,7 +28,7 @@ id: customers_daily
 description: Customer and order domain, from landed customer files to Gold.
 pipelines:
   - customers_autoloader_ingest
-  - customers_silver_hash
+  - customers_silver_full_snapshot
   - customers_gold
   - customers_gold_scd2
   - orders_silver_full_snapshot
@@ -43,7 +50,7 @@ from metadata:
 ```mermaid
 flowchart LR
   T["file arrival (paused)"] --> A["customers_autoloader_ingest"]
-  A --> S["customers_silver_hash"]
+  A --> S["customers_silver_full_snapshot"]
   S --> G1["customers_gold"]
   S --> G2["customers_gold_scd2"]
   O["orders_silver_full_snapshot"] --> F["fact_orders_gold"]
@@ -91,7 +98,8 @@ Metadata keeps logical names such as `example_catalog.silver.customers`.
 | Key | Purpose |
 |---|---|
 | `schemas` | Logical `catalog.schema` to physical `catalog.schema`, with an optional `table_prefix`. Dev uses one schema with `brz_`, `slv_`, and `gld_` prefixes. |
-| `control_schema` | Location of quality results, the run log, and per-pipeline progress tables (`_progress_<pipeline_id>`). Each pipeline has its own progress table, so parallel tasks never update a shared table. |
+| `control_schema` | Location of quality results, the run log, its views, and per-pipeline progress tables (`_progress_<pipeline_id>`). Each pipeline has its own progress table, so parallel tasks never update a shared table. |
+| `control_table_prefix` | Optional prefix for those control tables and views, for a shared schema. |
 | `storage_root` | Volume path for Auto Loader state: `<root>/<pipeline_id>/checkpoint` and `/schema`. |
 | `connections` | `connection_ref` to landing location. Locations only; never credentials. |
 | `triggers` | One trigger per group: `file_arrival`, `table_update`, or `schedule`. Triggers deploy **paused**; enabling one requires a reviewed `paused: false` change or an operator action. |
@@ -119,8 +127,94 @@ the result again against the approved catalogs, and calls the Bronze
 effective time, so a repair run of the same job run replays with the same
 timestamp.
 
+## Run log and load overview
+
+### Why it cannot crash loads
+
+Every task appends events to `pipeline_run_events` in the control schema.
+The log never updates or merges rows:
+
+- **No conflicts:** under Delta's default WriteSerializable isolation, blind
+  `INSERT`s, which append without reading the table, never conflict with
+  each other or with `OPTIMIZE`
+  ([row-level concurrency](https://learn.microsoft.com/en-us/azure/databricks/optimizations/isolation/row-level-concurrency)).
+  Contention on a shared status row, the Snowflake failure mode, cannot
+  occur because there is no status row.
+- **Best-effort:** if a log write fails anyway, for example because of
+  permissions, the task logs a warning and continues. Logging never fails a
+  data load; Lakeflow Jobs run history remains the authoritative task status.
+- **Same pattern elsewhere:** quality results are appended the same way, and
+  each Silver pipeline has its own progress table.
+
+Each task attempt writes `started`, then `succeeded` or `failed`:
+
+| Field | Source |
+|---|---|
+| `environment`, `load_group`, `job_run_id`, `task_run_id`, `pipeline_id`, `definition_version`, `layer`, `target_table` | Job context and resolved metadata |
+| `rows_inserted`, `rows_updated`, `rows_deleted` | Delta commit `operationMetrics` for the commits after the target version recorded before the write |
+| `rows_quarantined` | Rows appended to `<target>_quarantine` by this task |
+| `target_version`, `action`, `duration_ms`, `quality_status` | Write result, timing, and the worst quality rule outcome |
+| `error_class`, `error_message` | Exception type and message, truncated to 1000 characters |
+
+Row counts come from Delta's own commit metrics. The mapping depends on the
+operation: MERGE uses `numTargetRowsInserted`, `numTargetRowsUpdated`, and
+`numTargetRowsDeleted`; CREATE and WRITE use `numOutputRows`. MERGE's
+`numOutputRows` also counts rewritten unchanged rows, so it is not used.
+Maintenance commits count as zero. Attribution by version range is correct
+only because load groups enforce one writer per table.
+
+Error messages are framework messages or Spark exception text. Spark text
+can occasionally include data values (for example a failed cast), so restrict
+read access to the control schema accordingly.
+
+### Views
+
+Create them once per environment. They are `CREATE OR REPLACE`, so rerun
+after upgrades:
+
+```python
+from databricks_metadata_etl.orchestration.environment import load_environment
+from databricks_metadata_etl.orchestration.runner import create_run_log_views
+
+create_run_log_views(spark, load_environment(Path("config/environments/dev.yaml")))
+```
+
+| View | Grain |
+|---|---|
+| `v_pipeline_runs` | One row per task attempt: status, timing, rows inserted, updated, deleted, and quarantined, quality status, error. `running` means no end event yet: in progress, or killed by a timeout. |
+| `v_pipeline_latest_runs` | Latest attempt per pipeline per job run (retries collapsed). |
+| `v_load_group_runs` | One row per load-group run: pipelines succeeded, failed, and unfinished, row totals, failed pipelines. |
+| `v_pipeline_quality_results` | Latest result per `quality_result_id`. |
+
+Pipelines skipped because an upstream task failed never start, so they have
+no events. Lakeflow system tables record them. Join on
+`job_run_id` and `task_key = pipeline_id`:
+
+```sql
+SELECT t.task_key, t.result_state, t.termination_code, r.status, r.rows_inserted, r.rows_updated
+FROM system.lakeflow.job_task_run_timeline t
+LEFT JOIN <control>.v_pipeline_latest_runs r
+  ON r.job_run_id = t.job_run_id AND r.pipeline_id = t.task_key
+WHERE t.job_run_id = :job_run_id
+```
+
+These views are a suitable source for an AI/BI dashboard: recent load-group
+runs, failed pipelines, row trends per table, and quality status.
+
+### Housekeeping
+
+Frequent small appends create small files. Use predictive optimization for
+Unity Catalog managed tables, or schedule `OPTIMIZE`, which does not conflict
+with blind appends. Set retention for run events and quality results
+explicitly.
+
 ## Not yet verified
 
-The generated job has not been deployed or run. A live run needs approval to
-deploy to `dev`, landing files in the configured Volume path, and the
-`_framework` storage directory. Increment 2 adds the run log.
+The generated job has not been deployed or run as a Lakeflow Job; the live
+check runs the same task runner through Databricks Connect. Not yet proven:
+
+- **Auto Loader to Silver column types:** the Auto Loader Bronze step reads
+  CSV columns as strings unless type inference is configured, while the
+  example Gold contract expects an integer `updated_at`.
+- **What a job run needs:** approval to deploy to `dev`, landing files in the
+  configured Volume path, and the `_framework` storage directory.

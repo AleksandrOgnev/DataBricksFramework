@@ -24,6 +24,13 @@ from databricks_metadata_etl.orchestration.graph import (
     build_graph,
     undeclared_table_references,
 )
+from databricks_metadata_etl.orchestration.run_log import (
+    RunContext,
+    RunEventLog,
+    insert_statement,
+    operation_counts,
+    quality_status,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 LAYOUT = RepositoryLayout.default(ROOT)
@@ -37,15 +44,15 @@ def group(*pipelines):
 
 def test_dependencies_are_inferred_from_declared_lineage():
     tasks = build_graph(
-        group("customers_gold", "customers_silver_hash", "customers_autoloader_ingest",
+        group("customers_gold", "customers_silver_full_snapshot", "customers_autoloader_ingest",
               "fact_orders_gold"),
         DEFINITIONS,
     )
 
     assert [(t.pipeline_id, t.depends_on) for t in tasks] == [
         ("customers_autoloader_ingest", ()),
-        ("customers_silver_hash", ("customers_autoloader_ingest",)),
-        ("customers_gold", ("customers_silver_hash",)),
+        ("customers_silver_full_snapshot", ("customers_autoloader_ingest",)),
+        ("customers_gold", ("customers_silver_full_snapshot",)),
         ("fact_orders_gold", ()),
     ]
     assert tasks[-1].external_inputs == ("example_catalog.silver.orders",)
@@ -137,3 +144,45 @@ def test_sql_lineage_guard_reports_direct_table_names_only_in_code():
     FROM orders o JOIN main.sales.customers c ON o.id = c.id"""
 
     assert undeclared_table_references(sql) == ("main.sales.customers",)
+
+
+@pytest.mark.parametrize(
+    ("operation", "metrics", "expected"),
+    [
+        ("MERGE", {"numTargetRowsInserted": "1", "numTargetRowsUpdated": "2",
+                   "numTargetRowsDeleted": "3", "numOutputRows": "99"}, (1, 2, 3)),
+        ("CREATE TABLE AS SELECT", {"numOutputRows": "5"}, (5, 0, 0)),
+        ("WRITE", {"numOutputRows": "4"}, (4, 0, 0)),
+        ("UPDATE", {"numUpdatedRows": "2"}, (0, 2, 0)),
+        ("DELETE", {"numDeletedRows": "7"}, (0, 0, 7)),
+        ("OPTIMIZE", {"numOutputRows": "1000"}, (0, 0, 0)),
+    ],
+)
+def test_write_metrics_depend_on_the_commit_operation(operation, metrics, expected):
+    assert operation_counts(operation, metrics) == expected
+
+
+class FailingSpark:
+    def sql(self, *args):
+        raise RuntimeError("log table unavailable")
+
+
+def test_run_log_failure_never_fails_the_load(caplog):
+    context = RunContext("dev", "g", "1", None, "p", "1.0.0", "gold", "c.s.t")
+
+    assert RunEventLog(FailingSpark(), "c.s.events", context).emit("started") is False
+    assert "was not recorded" in caplog.text
+
+
+def test_run_event_is_a_parameterized_blind_insert():
+    sql, args = insert_statement("c.s.events", {"event_id": "e", "error_message": "x' OR 1=1"})
+
+    assert sql.startswith("INSERT INTO `c`.`s`.`events` (event_id, ")
+    assert "x' OR 1=1" not in sql and args["error_message"] == "x' OR 1=1"
+    assert "CAST(NULL AS BIGINT)" in sql
+    assert "MERGE" not in sql and "UPDATE" not in sql
+
+
+def test_quality_status_reports_the_worst_rule_outcome():
+    assert quality_status(["passed", "warned", "quarantined"]) == "quarantined"
+    assert quality_status([]) == "none"

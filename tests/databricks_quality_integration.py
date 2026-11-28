@@ -89,7 +89,9 @@ def main() -> None:
 
         processor.process(spark, passing, run_id=f"{token}-1")
         assert spark.table(quarantine).count() == 1, "same-run replay duplicated quarantine"
-        assert spark.table(results_table).count() == 3, "same-run replay duplicated results"
+        results = spark.table(results_table)
+        assert results.count() == 6, "replay appends results with the same IDs"
+        assert results.select("quality_result_id").distinct().count() == 3
 
         spark.sql(f"UPDATE {source} SET customer_name = 'Ada2' WHERE customer_id = 'A'")
         failing = definition(
@@ -105,7 +107,7 @@ def main() -> None:
         assert rows(spark, target, "customer_id", "customer_name") == [
             ("A", "Ada"), ("B", None), ("D", "Dee"),
         ], "target changed after a failed quality gate"
-        assert rows(spark, results_table, "run_id", "rule_id", "status") == sorted([
+        assert sorted(set(rows(spark, results_table, "run_id", "rule_id", "status"))) == sorted([
             (f"{token}-1", "name_present", "warned"),
             (f"{token}-1", "id_known", "quarantined"),
             (f"{token}-1", "id_unique", "passed"),

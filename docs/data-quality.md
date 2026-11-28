@@ -100,12 +100,16 @@ retention deliberately, and assign an owner to triage it.
 ## Results table
 
 `DeltaQualityResultSink` creates `pipeline_quality_results` if absent (the
-same columns as [control-tables.sql](../resources/sql/control-tables.sql))
-and MERGEs one row per rule using a deterministic `quality_result_id` derived
-from run ID, pipeline ID, stage, and rule ID, so replaying a run is
-idempotent. `pipeline_id` was added to the Phase 2 table because a Lakeflow
-`{{job.run_id}}` is shared by all tasks of a multi-task job. Results contain
-counts and the failing fraction, never row values.
+same columns as [control-tables.sql](../resources/sql/control-tables.sql)).
+It **appends** one row per rule with a blind `INSERT`, because parallel
+load-group tasks write this table concurrently. Blind appends cannot
+conflict; a MERGE reads the table and can. Each row has a deterministic
+`quality_result_id` derived from run ID, pipeline ID, stage, and rule ID.
+Replaying a run appends rows with the same ID, and the
+`v_pipeline_quality_results` view ([orchestration.md](./orchestration.md))
+keeps the latest. `pipeline_id` was added to the Phase 2 table because a
+Lakeflow `{{job.run_id}}` is shared by all tasks of a multi-task job.
+Results contain counts and the failing fraction, never row values.
 
 Results are written before `DataQualityError` is raised, so failed gates are
 auditable. Writes to the results, quarantine, and target tables are separate
