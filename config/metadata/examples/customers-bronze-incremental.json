@@ -1,0 +1,47 @@
+{
+  "metadata_schema_version": "1.0",
+  "pipeline": {
+    "id": "customers_incremental_ingest",
+    "definition_version": "1.0.0",
+    "name": "Customer incremental ingestion",
+    "description": "Merge a caller-selected customer CSV batch into Bronze.",
+    "owner": "data-platform",
+    "enabled": true,
+    "dependencies": []
+  },
+  "source": {
+    "id": "customer_files",
+    "type": "csv",
+    "connection_ref": "customer_file_source",
+    "path": "<environment-resolved-input-path>",
+    "format_options": {
+      "header": true,
+      "delimiter": ",",
+      "mode": "FAILFAST"
+    }
+  },
+  "target": {
+    "catalog": "example_catalog",
+    "target_schema": "bronze",
+    "table": "customers",
+    "format": "delta",
+    "layer": "bronze",
+    "write_mode": "merge",
+    "schema_evolution": "strict",
+    "partition_by": []
+  },
+  "load": {
+    "mode": "incremental",
+    "primary_key": ["customer_id"],
+    "watermark": {
+      "column": "updated_at",
+      "type": "integer"
+    }
+  },
+  "transformations": [],
+  "quality_rules": [],
+  "operational": {
+    "max_retries": 0,
+    "timeout_minutes": 60
+  }
+}

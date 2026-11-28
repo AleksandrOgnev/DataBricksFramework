@@ -1,0 +1,4 @@
+customer_id,order_id,amount,updated_at
+C001,1001,125.50,1
+C002,1002,89.99,2
+C001,1003,42.00,3

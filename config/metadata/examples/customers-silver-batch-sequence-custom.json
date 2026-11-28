@@ -1,0 +1,65 @@
+{
+  "metadata_schema_version": "1.0",
+  "pipeline": {
+    "id": "customers_silver_batch_sequence_custom",
+    "definition_version": "1.0.0",
+    "name": "Customer Silver transformation (batch sequence, custom column)",
+    "description": "Transform a Bronze customer table whose batch sequence column is named source_batch_seq into Silver, keeping the latest batch per key.",
+    "owner": "data-platform",
+    "enabled": true,
+    "dependencies": []
+  },
+  "source": {
+    "id": "bronze_customers",
+    "type": "delta",
+    "connection_ref": "bronze_customer_table",
+    "object": "example_catalog.bronze.customers",
+    "format_options": {}
+  },
+  "target": {
+    "catalog": "example_catalog",
+    "target_schema": "silver",
+    "table": "customers",
+    "format": "delta",
+    "layer": "silver",
+    "write_mode": "merge",
+    "schema_evolution": "strict",
+    "partition_by": []
+  },
+  "load": {
+    "mode": "incremental",
+    "primary_key": ["customer_id"],
+    "change_detection": {
+      "strategy": "batch_sequence",
+      "sequence_column": "source_batch_seq"
+    }
+  },
+  "transformations": [
+    {
+      "id": "rename_customer",
+      "stage": "silver",
+      "operation": "rename",
+      "parameters": {"source": "name", "target": "customer_name"}
+    },
+    {
+      "id": "select_customer",
+      "stage": "silver",
+      "operation": "select",
+      "parameters": {
+        "columns": [
+          "customer_id",
+          "customer_name",
+          "_ingest_pipeline_id",
+          "_ingest_source_id",
+          "_ingest_run_id",
+          "_ingest_timestamp"
+        ]
+      }
+    }
+  ],
+  "quality_rules": [],
+  "operational": {
+    "max_retries": 0,
+    "timeout_minutes": 60
+  }
+}

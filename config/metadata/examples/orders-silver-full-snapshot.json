@@ -1,0 +1,64 @@
+{
+  "metadata_schema_version": "1.0",
+  "pipeline": {
+    "id": "orders_silver_full_snapshot",
+    "definition_version": "1.0.0",
+    "name": "Order Silver reconciliation",
+    "description": "Reconcile Orders Silver from the complete Bronze snapshot.",
+    "owner": "data-platform",
+    "enabled": true,
+    "dependencies": []
+  },
+  "source": {
+    "id": "bronze_orders",
+    "type": "delta",
+    "connection_ref": "bronze_order_table",
+    "object": "example_catalog.bronze.orders",
+    "format_options": {}
+  },
+  "target": {
+    "catalog": "example_catalog",
+    "target_schema": "silver",
+    "table": "orders",
+    "format": "delta",
+    "layer": "silver",
+    "write_mode": "merge",
+    "schema_evolution": "strict",
+    "partition_by": []
+  },
+  "load": {
+    "mode": "incremental",
+    "primary_key": ["order_id"],
+    "change_detection": {
+      "strategy": "full_snapshot",
+      "delete_policy": "propagate"
+    }
+  },
+  "transformations": [
+    {
+      "id": "cast_order_id",
+      "stage": "silver",
+      "operation": "cast",
+      "parameters": {"column": "order_id", "type": "long"}
+    },
+    {
+      "id": "cast_amount",
+      "stage": "silver",
+      "operation": "cast",
+      "parameters": {"column": "amount", "type": "double"}
+    },
+    {
+      "id": "select_order",
+      "stage": "silver",
+      "operation": "select",
+      "parameters": {
+        "columns": ["customer_id", "order_id", "amount", "updated_at"]
+      }
+    }
+  ],
+  "quality_rules": [],
+  "operational": {
+    "max_retries": 0,
+    "timeout_minutes": 60
+  }
+}

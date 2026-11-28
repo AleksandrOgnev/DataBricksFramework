@@ -1,0 +1,139 @@
+# This is a Declarative Automation Bundle definition for DB.
+# The Databricks extension requires databricks.yml configuration file.
+# See https://docs.databricks.com/dev-tools/bundles/index.html for documentation.
+
+bundle:
+  name: DB
+
+sync:
+  exclude:
+    - .github/**
+    - .vscode/**
+    - "**/__pycache__/**"
+    - databricks_metadata_etl.egg-info/**
+    - docs/**
+    - resources/**
+    - tests/**
+    - "*.bak"
+    - uv.lock
+
+variables:
+  autoloader_definition_path:
+    description: Workspace path to the approved Auto Loader pipeline definition.
+    default: ${workspace.file_path}/config/metadata/examples/customers-bronze-autoloader.json
+  autoloader_source_path:
+    description: Approved landing path for the Auto Loader source.
+  autoloader_checkpoint_location:
+    description: Durable checkpoint path for one pipeline/source/target stream.
+  autoloader_schema_location:
+    description: Durable schema-inference path, distinct from the checkpoint.
+  autoloader_target_catalog:
+    description: Approved Auto Loader target catalog.
+  autoloader_target_schema:
+    description: Approved Auto Loader target schema.
+  autoloader_target_table:
+    description: Dedicated Auto Loader target table.
+  bronze_definition_path:
+    description: Workspace path to the approved pipeline definition.
+    default: ${workspace.file_path}/config/metadata/examples/customers-bronze-incremental.json
+  bronze_source_path:
+    description: Default approved CSV batch path.
+  bronze_target_catalog:
+    description: Approved development target catalog.
+  bronze_target_schema:
+    description: Approved development target schema.
+  bronze_target_table:
+    description: Dedicated development target table.
+  bronze_state_table:
+    description: Dedicated development batch-progress table in the target schema.
+
+resources:
+  jobs:
+    bronze_autoloader:
+      name: metadata-bronze-autoloader
+      max_concurrent_runs: 1
+      tasks:
+        - task_key: bronze_files
+          environment_key: bronze
+          spark_python_task:
+            python_file: ./jobs/bronze_autoloader_job.py
+            parameters:
+              - --schema-path
+              - ${workspace.file_path}/config/metadata/schemas/pipeline-definition.schema.json
+              - --definition-path
+              - ${var.autoloader_definition_path}
+              - --source-path
+              - ${var.autoloader_source_path}
+              - --checkpoint-location
+              - ${var.autoloader_checkpoint_location}
+              - --schema-location
+              - ${var.autoloader_schema_location}
+              - --catalog
+              - ${var.autoloader_target_catalog}
+              - --target-schema
+              - ${var.autoloader_target_schema}
+              - --table
+              - ${var.autoloader_target_table}
+              - --run-id
+              - "{{job.run_id}}"
+      environments:
+        - environment_key: bronze
+          spec:
+            environment_version: "5"
+            dependencies:
+              - ${workspace.file_path}
+    bronze_ingestion:
+      name: metadata-bronze-ingestion
+      max_concurrent_runs: 1
+      parameters:
+        - name: source_path
+          default: ${var.bronze_source_path}
+        - name: batch_id
+          default: ""
+        - name: batch_sequence
+          default: ""
+      tasks:
+        - task_key: bronze_batch
+          environment_key: bronze
+          spark_python_task:
+            python_file: ./jobs/bronze_job.py
+            parameters:
+              - --schema-path
+              - ${workspace.file_path}/config/metadata/schemas/pipeline-definition.schema.json
+              - --definition-path
+              - ${var.bronze_definition_path}
+              - --source-path
+              - "{{job.parameters.source_path}}"
+              - --catalog
+              - ${var.bronze_target_catalog}
+              - --target-schema
+              - ${var.bronze_target_schema}
+              - --table
+              - ${var.bronze_target_table}
+              - --state-table
+              - ${var.bronze_state_table}
+              - --batch-id
+              - "{{job.parameters.batch_id}}"
+              - --sequence
+              - "{{job.parameters.batch_sequence}}"
+              - --run-id
+              - "{{job.run_id}}"
+      environments:
+        - environment_key: bronze
+          spec:
+            environment_version: "5"
+            dependencies:
+              - ${workspace.file_path}
+
+targets:
+  dev:
+    mode: development
+    default: true
+    workspace:
+      host: https://dbc-e9341b67-e1b3.cloud.databricks.com
+
+  ## Optionally, there could be 'staging' or 'prod' targets here.
+  #
+  # prod:
+  #   workspace:
+  #     host: https://dbc-e9341b67-e1b3.cloud.databricks.com

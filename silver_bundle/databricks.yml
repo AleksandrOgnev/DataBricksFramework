@@ -1,0 +1,191 @@
+bundle:
+  name: DB-Silver
+
+sync:
+  paths:
+    - ..
+  exclude:
+    - ../.github/**
+    - ../.vscode/**
+    - "../**/__pycache__/**"
+    - ../databricks_metadata_etl.egg-info/**
+    - ../docs/**
+    - ../resources/**
+    - ../tests/**
+    - "../*.bak"
+    - ../uv.lock
+
+variables:
+  silver_source_table:
+    description: Approved fully qualified Bronze source table.
+  silver_target_catalog:
+    description: Approved development target catalog.
+  silver_target_schema:
+    description: Approved development target schema.
+  silver_target_table:
+    description: Dedicated development Silver table.
+  silver_state_table:
+    description: Dedicated change-detection checkpoint table in the target schema.
+  silver_definition_path:
+    description: Pipeline definition JSON relative to the bundle root.
+    default: config/metadata/examples/customers-silver.json
+  silver_batch_sequence_definition_path:
+    description: batch_sequence pipeline definition JSON relative to the bundle root.
+    default: config/metadata/examples/customers-silver-batch-sequence.json
+  silver_hash_definition_path:
+    description: hash change-detection pipeline definition JSON relative to the bundle root.
+    default: config/metadata/examples/customers-silver-hash.json
+  silver_integer_watermark_definition_path:
+    description: integer watermark pipeline definition JSON relative to the bundle root.
+    default: config/metadata/examples/customers-silver-watermark-integer.json
+
+resources:
+  jobs:
+    silver_transform:
+      name: metadata-silver-transform
+      max_concurrent_runs: 1
+      tasks:
+        - task_key: silver_snapshot
+          environment_key: silver
+          spark_python_task:
+            python_file: ../jobs/silver_job.py
+            parameters:
+              - --schema-path
+              - ${workspace.file_path}/config/metadata/schemas/pipeline-definition.schema.json
+              - --definition-path
+              - ${workspace.file_path}/${var.silver_definition_path}
+              - --source-table
+              - ${var.silver_source_table}
+              - --catalog
+              - ${var.silver_target_catalog}
+              - --target-schema
+              - ${var.silver_target_schema}
+              - --table
+              - ${var.silver_target_table}
+              - --state-table
+              - ${var.silver_state_table}
+      environments:
+        - environment_key: silver
+          spec:
+            environment_version: "5"
+            dependencies:
+              - ${workspace.file_path}
+    silver_batch_sequence:
+      name: metadata-silver-batch-sequence
+      max_concurrent_runs: 1
+      parameters:
+        - name: source_table
+          default: ${var.silver_source_table}
+        - name: target_table
+          default: ${var.silver_target_table}
+        - name: state_table
+          default: ${var.silver_state_table}
+        - name: definition_path
+          default: ${var.silver_batch_sequence_definition_path}
+      tasks:
+        - task_key: silver_batch_sequence
+          environment_key: silver
+          spark_python_task:
+            python_file: ../jobs/silver_job.py
+            parameters:
+              - --schema-path
+              - ${workspace.file_path}/config/metadata/schemas/pipeline-definition.schema.json
+              - --definition-path
+              - ${workspace.file_path}/{{job.parameters.definition_path}}
+              - --source-table
+              - "{{job.parameters.source_table}}"
+              - --catalog
+              - ${var.silver_target_catalog}
+              - --target-schema
+              - ${var.silver_target_schema}
+              - --table
+              - "{{job.parameters.target_table}}"
+              - --state-table
+              - "{{job.parameters.state_table}}"
+      environments:
+        - environment_key: silver
+          spec:
+            environment_version: "5"
+            dependencies:
+              - ${workspace.file_path}
+    silver_integer_watermark:
+      name: metadata-silver-integer-watermark
+      max_concurrent_runs: 1
+      parameters:
+        - name: source_table
+          default: ${var.silver_source_table}
+        - name: target_table
+          default: ${var.silver_target_table}
+        - name: state_table
+          default: ${var.silver_state_table}
+        - name: definition_path
+          default: ${var.silver_integer_watermark_definition_path}
+      tasks:
+        - task_key: silver_integer_watermark
+          environment_key: silver
+          spark_python_task:
+            python_file: ../jobs/silver_job.py
+            parameters:
+              - --schema-path
+              - ${workspace.file_path}/config/metadata/schemas/pipeline-definition.schema.json
+              - --definition-path
+              - ${workspace.file_path}/{{job.parameters.definition_path}}
+              - --source-table
+              - "{{job.parameters.source_table}}"
+              - --catalog
+              - ${var.silver_target_catalog}
+              - --target-schema
+              - ${var.silver_target_schema}
+              - --table
+              - "{{job.parameters.target_table}}"
+              - --state-table
+              - "{{job.parameters.state_table}}"
+      environments:
+        - environment_key: silver
+          spec:
+            environment_version: "5"
+            dependencies:
+              - ${workspace.file_path}
+    silver_hash:
+      name: metadata-silver-hash
+      max_concurrent_runs: 1
+      parameters:
+        - name: source_table
+          default: ${var.silver_source_table}
+        - name: target_table
+          default: ${var.silver_target_table}
+        - name: state_table
+          default: ${var.silver_state_table}
+        - name: definition_path
+          default: ${var.silver_hash_definition_path}
+      tasks:
+        - task_key: silver_hash
+          environment_key: silver
+          spark_python_task:
+            python_file: ../jobs/silver_job.py
+            parameters:
+              - --schema-path
+              - ${workspace.file_path}/config/metadata/schemas/pipeline-definition.schema.json
+              - --definition-path
+              - ${workspace.file_path}/{{job.parameters.definition_path}}
+              - --source-table
+              - "{{job.parameters.source_table}}"
+              - --catalog
+              - ${var.silver_target_catalog}
+              - --target-schema
+              - ${var.silver_target_schema}
+              - --table
+              - "{{job.parameters.target_table}}"
+              - --state-table
+              - "{{job.parameters.state_table}}"
+      environments:
+        - environment_key: silver
+          spec:
+            environment_version: "5"
+            dependencies:
+              - ${workspace.file_path}
+
+targets:
+  dev:
+    mode: development
+    default: true

@@ -1,0 +1,47 @@
+{
+  "metadata_schema_version": "1.0",
+  "pipeline": {
+    "id": "orders_ingest",
+    "definition_version": "1.0.0",
+    "name": "Order source ingestion",
+    "description": "Merge an orders CSV batch into the Bronze layer.",
+    "owner": "data-platform",
+    "enabled": true,
+    "dependencies": []
+  },
+  "source": {
+    "id": "order_files",
+    "type": "csv",
+    "connection_ref": "order_file_source",
+    "path": "<environment-resolved-input-path>",
+    "format_options": {
+      "header": true,
+      "delimiter": ",",
+      "mode": "FAILFAST"
+    }
+  },
+  "target": {
+    "catalog": "example_catalog",
+    "target_schema": "bronze",
+    "table": "orders",
+    "format": "delta",
+    "layer": "bronze",
+    "write_mode": "merge",
+    "schema_evolution": "strict",
+    "partition_by": []
+  },
+  "load": {
+    "mode": "incremental",
+    "primary_key": ["order_id"],
+    "watermark": {
+      "column": "updated_at",
+      "type": "integer"
+    }
+  },
+  "transformations": [],
+  "quality_rules": [],
+  "operational": {
+    "max_retries": 0,
+    "timeout_minutes": 60
+  }
+}

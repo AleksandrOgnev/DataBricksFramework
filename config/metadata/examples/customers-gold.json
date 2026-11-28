@@ -1,0 +1,72 @@
+{
+  "metadata_schema_version": "1.0",
+  "pipeline": {
+    "id": "customers_gold",
+    "definition_version": "1.0.0",
+    "name": "Customer Gold model",
+    "description": "Build a consumer-facing customer model from Silver using reviewed SQL.",
+    "owner": "data-platform",
+    "enabled": true,
+    "dependencies": []
+  },
+  "source": {
+    "id": "silver_customers",
+    "type": "delta",
+    "connection_ref": "silver_customer_table",
+    "object": "example_catalog.silver.customers",
+    "format_options": {}
+  },
+  "target": {
+    "catalog": "example_catalog",
+    "target_schema": "gold",
+    "table": "customer_summary",
+    "format": "delta",
+    "layer": "gold",
+    "write_mode": "merge",
+    "schema_evolution": "strict",
+    "partition_by": [],
+    "output_schema": {
+      "columns": [
+        {
+          "name": "customer_id",
+          "type": "string",
+          "nullable": true,
+          "role": "primary_key"
+        },
+        {
+          "name": "customer_name",
+          "type": "string",
+          "nullable": true,
+          "role": "scd1"
+        },
+        {
+          "name": "updated_at",
+          "type": "integer",
+          "nullable": true,
+          "role": "scd1"
+        }
+      ]
+    }
+  },
+  "load": {
+    "mode": "full",
+    "primary_key": ["customer_id"]
+  },
+  "transformations": [
+    {
+      "id": "customer_summary_model",
+      "stage": "gold",
+      "operation": "sql_model",
+      "parameters": {
+        "inputs": {},
+        "arguments": {}
+      },
+      "code_ref": "gold/customer_summary.sql"
+    }
+  ],
+  "quality_rules": [],
+  "operational": {
+    "max_retries": 0,
+    "timeout_minutes": 60
+  }
+}

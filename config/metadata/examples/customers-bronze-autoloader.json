@@ -1,0 +1,48 @@
+{
+  "metadata_schema_version": "1.0",
+  "pipeline": {
+    "id": "customers_autoloader_ingest",
+    "definition_version": "1.0.0",
+    "name": "Customer Auto Loader ingestion",
+    "description": "Discover and merge incremental customer CSV files into Bronze.",
+    "owner": "data-platform",
+    "enabled": true,
+    "dependencies": []
+  },
+  "source": {
+    "id": "customer_landing",
+    "type": "csv",
+    "connection_ref": "customer_landing_path",
+    "path": "<environment-resolved-landing-path>",
+    "format_options": {
+      "header": true,
+      "delimiter": ",",
+      "mode": "FAILFAST"
+    }
+  },
+  "target": {
+    "catalog": "example_catalog",
+    "target_schema": "bronze",
+    "table": "customers",
+    "format": "delta",
+    "layer": "bronze",
+    "write_mode": "merge",
+    "schema_evolution": "strict",
+    "partition_by": []
+  },
+  "load": {
+    "mode": "incremental",
+    "ingestion": "autoloader",
+    "primary_key": ["customer_id"],
+    "watermark": {
+      "column": "updated_at",
+      "type": "timestamp"
+    }
+  },
+  "transformations": [],
+  "quality_rules": [],
+  "operational": {
+    "max_retries": 0,
+    "timeout_minutes": 60
+  }
+}

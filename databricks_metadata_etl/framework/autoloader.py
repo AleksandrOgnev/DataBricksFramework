@@ -1,0 +1,209 @@
+"""Checkpointed Auto Loader ingestion into keyed Bronze Delta tables."""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Mapping
+from dataclasses import dataclass
+
+from databricks_metadata_etl.framework.bronze import (
+    _PROVENANCE_COLUMNS,
+    DeltaBronzeSink,
+    _quote_identifier,
+    _sql_string,
+)
+from databricks_metadata_etl.framework.sources import AutoLoaderSourceConnector
+from databricks_metadata_etl.framework.types import DataFrameLike, SparkSessionLike
+from databricks_metadata_etl.metadata.errors import (
+    BronzeProcessingError,
+    PipelineDisabledError,
+    SourceConfigurationError,
+    UnsupportedLoadConfigurationError,
+)
+from databricks_metadata_etl.metadata.models import PipelineDefinition
+
+logger = logging.getLogger(__name__)
+_FILE_PROVENANCE_COLUMNS = (
+    "_ingest_source_file",
+    "_ingest_file_modification_time",
+)
+_UNRESOLVED_PATH_MARKERS = ("<", ">", "${", "{{")
+
+
+@dataclass(frozen=True)
+class AutoLoaderResult:
+    """Summary of an available-now Auto Loader run."""
+
+    pipeline_id: str
+    source_id: str
+    target_table: str
+    rows_written: int
+
+
+class AutoLoaderBronzeProcessor:
+    """Discover files, then merge each micro-batch through the Bronze sink."""
+
+    def __init__(
+        self,
+        connector: AutoLoaderSourceConnector | None = None,
+        sink: DeltaBronzeSink | None = None,
+    ) -> None:
+        self._connector = connector or AutoLoaderSourceConnector()
+        self._sink = sink or DeltaBronzeSink()
+
+    def process(
+        self,
+        spark: SparkSessionLike,
+        definition: PipelineDefinition,
+        run_id: str,
+        *,
+        checkpoint_location: str,
+        schema_location: str,
+    ) -> AutoLoaderResult:
+        """Run one available-now query and merge its micro-batches safely."""
+        self._validate(definition, run_id, checkpoint_location, schema_location)
+        stream = self._connector.read(spark, definition, schema_location)
+        def process_batch(batch: DataFrameLike, epoch_id: int) -> None:
+            row_count = batch.count()
+            if row_count == 0:
+                logger.info(
+                    "Auto Loader pipeline %s processed empty epoch %s",
+                    definition.pipeline_id,
+                    epoch_id,
+                )
+                return
+            watermark = definition.watermark_column
+            if watermark is None:
+                raise BronzeProcessingError("Auto Loader requires a watermark column")
+            if watermark not in batch.columns:
+                raise BronzeProcessingError(
+                    f"Auto Loader batch is missing watermark column {watermark!r}"
+                )
+            if batch.filter(f"{_quote_identifier(watermark)} IS NULL").count():
+                raise BronzeProcessingError(
+                    "Auto Loader watermark columns must not contain NULL values"
+                )
+
+            reserved = set((*_PROVENANCE_COLUMNS, *_FILE_PROVENANCE_COLUMNS))
+            collisions = sorted(
+                column for column in batch.columns if column.casefold() in reserved
+            )
+            if collisions:
+                raise BronzeProcessingError(
+                    "source contains reserved framework columns: "
+                    + ", ".join(collisions)
+                )
+
+            enriched = batch.selectExpr(
+                *(_quote_identifier(column) for column in batch.columns),
+                f"{_sql_string(definition.pipeline_id)} AS "
+                f"{_quote_identifier('_ingest_pipeline_id')}",
+                f"{_sql_string(definition.source_id)} AS "
+                f"{_quote_identifier('_ingest_source_id')}",
+                f"{_sql_string(run_id)} AS {_quote_identifier('_ingest_run_id')}",
+                f"current_timestamp() AS {_quote_identifier('_ingest_timestamp')}",
+                "_metadata.file_name AS `_ingest_source_file`",
+                "_metadata.file_modification_time AS "
+                "`_ingest_file_modification_time`",
+            )
+            self._sink.write_guarded(
+                spark,
+                enriched,
+                definition,
+                watermark_column=watermark,
+            )
+
+        query = (
+            stream.writeStream.foreachBatch(process_batch)
+            .option("checkpointLocation", checkpoint_location)
+            .trigger(availableNow=True)
+            .start()
+        )
+        query.awaitTermination()
+        failure = query.exception()
+        if failure is not None:
+            raise BronzeProcessingError(
+                f"Auto Loader stream failed: {failure}"
+            ) from failure
+
+        target = (
+            f"{definition.target_catalog}."
+            f"{definition.target_schema}."
+            f"{definition.target_table}"
+        )
+        rows_written = 0
+        if spark.catalog.tableExists(target):
+            rows_written = spark.table(target).filter(
+                f"{_quote_identifier('_ingest_run_id')} = {_sql_string(run_id)}"
+            ).count()
+        logger.info(
+            "Completed Auto Loader pipeline %s: %s rows written",
+            definition.pipeline_id,
+            rows_written,
+        )
+        return AutoLoaderResult(
+            definition.pipeline_id,
+            definition.source_id,
+            target,
+            rows_written,
+        )
+
+    @staticmethod
+    def _validate(
+        definition: PipelineDefinition,
+        run_id: str,
+        checkpoint_location: str,
+        schema_location: str,
+    ) -> None:
+        if not definition.enabled:
+            raise PipelineDisabledError(
+                f"pipeline {definition.pipeline_id!r} is disabled"
+            )
+        target = definition.document["target"]
+        if (
+            definition.ingestion_mode != "autoloader"
+            or definition.source_type not in {"csv", "json", "parquet"}
+            or definition.target_layer != "bronze"
+            or definition.load_mode != "incremental"
+            or definition.write_mode != "merge"
+            or not definition.primary_key
+            or definition.watermark_column is None
+        ):
+            raise UnsupportedLoadConfigurationError(
+                "Auto Loader requires an enabled incremental file-to-Bronze "
+                "merge with a primary key and watermark"
+            )
+        if (
+            definition.dependencies
+            or definition.document["transformations"]
+            or definition.document["quality_rules"]
+        ):
+            raise UnsupportedLoadConfigurationError(
+                "Auto Loader Bronze does not execute dependencies, "
+                "transformations, or quality rules"
+            )
+        if not isinstance(target, Mapping):
+            raise BronzeProcessingError("target metadata is invalid")
+        schema_evolution = target.get("schema_evolution")
+        if schema_evolution != "strict":
+            raise UnsupportedLoadConfigurationError(
+                "Auto Loader currently requires strict schema evolution"
+            )
+        if not run_id.strip():
+            raise SourceConfigurationError("run_id must not be empty")
+        for name, value in (
+            ("checkpoint_location", checkpoint_location),
+            ("schema_location", schema_location),
+        ):
+            if (
+                not isinstance(value, str)
+                or not value.strip()
+                or any(marker in value for marker in _UNRESOLVED_PATH_MARKERS)
+            ):
+                raise SourceConfigurationError(
+                    f"{name} must be a resolved, non-empty location"
+                )
+        if checkpoint_location == schema_location:
+            raise SourceConfigurationError(
+                "checkpoint and schema locations must be distinct"
+            )

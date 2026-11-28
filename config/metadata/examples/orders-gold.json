@@ -1,0 +1,72 @@
+{
+  "metadata_schema_version": "1.0",
+  "pipeline": {
+    "id": "fact_orders_gold",
+    "definition_version": "1.0.0",
+    "name": "FactOrders Gold model",
+    "description": "Build the FactOrders dataset from reviewed SQL over Silver Orders.",
+    "owner": "data-platform",
+    "enabled": true,
+    "dependencies": []
+  },
+  "source": {
+    "id": "silver_orders",
+    "type": "delta",
+    "connection_ref": "silver_order_table",
+    "object": "example_catalog.silver.orders",
+    "format_options": {}
+  },
+  "target": {
+    "catalog": "example_catalog",
+    "target_schema": "gold",
+    "table": "FactOrders",
+    "format": "delta",
+    "layer": "gold",
+    "write_mode": "merge",
+    "schema_evolution": "strict",
+    "partition_by": [],
+    "output_schema": {
+      "columns": [
+        {
+          "name": "customer_id",
+          "type": "string",
+          "nullable": true,
+          "role": "scd1"
+        },
+        {
+          "name": "order_id",
+          "type": "long",
+          "nullable": true,
+          "role": "primary_key"
+        },
+        {
+          "name": "amount",
+          "type": "decimal(18,2)",
+          "nullable": true,
+          "role": "scd1"
+        }
+      ]
+    }
+  },
+  "load": {
+    "mode": "full",
+    "primary_key": ["order_id"]
+  },
+  "transformations": [
+    {
+      "id": "fact_orders_model",
+      "stage": "gold",
+      "operation": "sql_model",
+      "parameters": {
+        "inputs": {},
+        "arguments": {}
+      },
+      "code_ref": "gold/fact_orders.sql"
+    }
+  ],
+  "quality_rules": [],
+  "operational": {
+    "max_retries": 0,
+    "timeout_minutes": 60
+  }
+}

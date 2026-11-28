@@ -1,0 +1,584 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/schemas/pipeline-definition.schema.json",
+  "title": "Metadata-driven pipeline definition",
+  "description": "Versioned, environment-independent pipeline configuration. Credentials and runtime state are excluded.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "metadata_schema_version",
+    "pipeline",
+    "source",
+    "target",
+    "load",
+    "transformations",
+    "quality_rules",
+    "operational"
+  ],
+  "properties": {
+    "metadata_schema_version": {
+      "const": "1.0"
+    },
+    "pipeline": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "definition_version",
+        "name",
+        "description",
+        "owner",
+        "enabled",
+        "dependencies"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "definition_version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "type": "string"
+        },
+        "owner": {
+          "type": "string",
+          "minLength": 1
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "dependencies": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/id"
+          }
+        }
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "type",
+        "connection_ref",
+        "format_options"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "type": {
+          "enum": [
+            "csv",
+            "json",
+            "parquet",
+            "delta",
+            "jdbc",
+            "api"
+          ]
+        },
+        "connection_ref": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Non-secret reference resolved by an approved connector."
+        },
+        "database": {
+          "type": "string"
+        },
+        "source_schema": {
+          "type": "string"
+        },
+        "object": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string",
+          "description": "Environment-resolved path or governed volume reference; no embedded credentials."
+        },
+        "format_options": {
+          "type": "object",
+          "propertyNames": {
+            "allOf": [
+              {
+                "pattern": "^[a-z][a-z0-9_]*$"
+              },
+              {
+                "not": {
+                  "pattern": "(?:password|secret|token|credential|access_key|client_key|api_key|private_key|connection_string)"
+                }
+              }
+            ]
+          },
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          }
+        }
+      }
+    },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "catalog",
+        "target_schema",
+        "table",
+        "format",
+        "layer",
+        "write_mode",
+        "schema_evolution",
+        "partition_by"
+      ],
+      "properties": {
+        "catalog": {
+          "type": "string",
+          "minLength": 1
+        },
+        "target_schema": {
+          "type": "string",
+          "minLength": 1
+        },
+        "table": {
+          "type": "string",
+          "minLength": 1
+        },
+        "format": {
+          "const": "delta"
+        },
+        "layer": {
+          "enum": [
+            "bronze",
+            "silver",
+            "gold"
+          ]
+        },
+        "write_mode": {
+          "enum": [
+            "append",
+            "overwrite",
+            "merge"
+          ]
+        },
+        "schema_evolution": {
+          "enum": [
+            "strict",
+            "additive"
+          ]
+        },
+        "partition_by": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "output_schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["columns"],
+          "properties": {
+            "columns": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["name", "type", "nullable", "role"],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "type": {
+                    "type": "string",
+                    "pattern": "^(string|boolean|date|timestamp|smallint|integer|int|long|bigint|float|double|decimal\\([0-9]+,[ ]?[0-9]+\\))$"
+                  },
+                  "nullable": {"type": "boolean"},
+                  "role": {
+                    "enum": [
+                      "primary_key",
+                      "business_key",
+                      "scd1",
+                      "scd2",
+                      "operational"
+                    ]
+                  },
+                  "source": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Whether the SQL model supplies this column. Set false for framework-generated history and surrogate-key columns."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "history": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "strategy",
+            "effective_from_column",
+            "effective_to_column",
+            "current_flag_column",
+            "surrogate_key_column",
+            "delete_policy"
+          ],
+          "properties": {
+            "strategy": {"const": "scd2"},
+            "effective_from_column": {
+              "type": "string",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+            },
+            "effective_to_column": {
+              "type": "string",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+            },
+            "current_flag_column": {
+              "type": "string",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+            },
+            "surrogate_key_column": {
+              "type": "string",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+            },
+            "delete_policy": {
+              "enum": ["ignore", "expire", "fail"]
+            }
+          }
+        }
+      }
+    },
+    "load": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "primary_key"
+      ],
+      "properties": {
+        "mode": {
+          "enum": [
+            "full",
+            "incremental",
+            "cdc"
+          ]
+        },
+        "ingestion": {
+          "enum": [
+            "batch",
+            "autoloader"
+          ],
+          "default": "batch",
+          "description": "File discovery strategy. batch processes one caller-selected source batch; autoloader uses a checkpointed incremental file stream."
+        },
+        "primary_key": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "batch_sequence_column": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Name of the Bronze column that records the batch sequence when batch sequencing is written. Silver change_detection.sequence_column must use the same name."
+        },
+        "watermark": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "column",
+            "type"
+          ],
+          "properties": {
+            "column": {
+              "type": "string",
+              "minLength": 1
+            },
+            "type": {
+              "enum": [
+                "timestamp",
+                "integer"
+              ]
+            },
+            "lookback_minutes": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "lookback_value": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "cdc": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "source_contract",
+            "operation_column"
+          ],
+          "properties": {
+            "source_contract": {
+              "type": "string",
+              "minLength": 1
+            },
+            "operation_column": {
+              "type": "string",
+              "minLength": 1
+            },
+            "sequence_column": {
+              "type": "string"
+            }
+          }
+        },
+        "change_detection": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["strategy"],
+          "properties": {
+            "strategy": {
+              "enum": [
+                "delta_cdf",
+                "watermark",
+                "batch_sequence",
+                "hash",
+                "full_snapshot"
+              ]
+            },
+            "delete_policy": {
+              "enum": ["propagate", "ignore", "fail"]
+            },
+            "sequence_column": {
+              "type": "string",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "strategy": {"enum": ["delta_cdf", "hash", "full_snapshot"]}
+                },
+                "required": ["strategy"]
+              },
+              "then": {
+                "required": ["delete_policy"]
+              }
+            }
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "mode": {
+                "const": "incremental"
+              }
+            },
+            "not": {
+              "required": ["change_detection"]
+            },
+            "required": [
+              "mode"
+            ]
+          },
+          "then": {
+            "required": [
+              "watermark"
+            ]
+          }
+        },
+        {
+          "if": {
+            "required": ["change_detection"]
+          },
+          "then": {
+            "properties": {
+              "mode": {"const": "incremental"}
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "mode": {
+                "const": "cdc"
+              }
+            },
+            "required": [
+              "mode"
+            ]
+          },
+          "then": {
+            "required": [
+              "cdc"
+            ],
+            "properties": {
+              "primary_key": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    "transformations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "stage",
+          "operation",
+          "parameters"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/id"
+          },
+          "stage": {
+            "enum": [
+              "silver",
+              "gold"
+            ]
+          },
+          "operation": {
+            "enum": [
+              "select",
+              "rename",
+              "cast",
+              "derive_literal",
+              "derive_timestamp",
+              "filter",
+              "deduplicate",
+              "join",
+              "aggregate",
+              "sql_model",
+              "registered_transform"
+            ]
+          },
+          "parameters": {
+            "type": "object",
+            "description": "Operation-specific parameters validated by the framework operation registry."
+          },
+          "code_ref": {
+            "type": "string",
+            "description": "Optional allowlisted module/function reference; never executable source text."
+          }
+        }
+      }
+    },
+    "quality_rules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "stage",
+          "type",
+          "columns",
+          "severity",
+          "action",
+          "threshold",
+          "parameters"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/id"
+          },
+          "stage": {
+            "enum": [
+              "bronze",
+              "silver",
+              "gold"
+            ]
+          },
+          "type": {
+            "enum": [
+              "not_null",
+              "unique",
+              "accepted_values",
+              "referential_integrity",
+              "custom"
+            ]
+          },
+          "columns": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "severity": {
+            "enum": [
+              "warning",
+              "error"
+            ]
+          },
+          "action": {
+            "enum": [
+              "warn",
+              "fail",
+              "quarantine"
+            ]
+          },
+          "threshold": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "Maximum allowed failing-row fraction."
+          },
+          "parameters": {
+            "type": "object",
+            "description": "Rule-specific parameters validated by the framework rule registry."
+          }
+        }
+      }
+    },
+    "operational": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "max_retries",
+        "timeout_minutes"
+      ],
+      "properties": {
+        "max_retries": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10
+        },
+        "timeout_minutes": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]*$"
+    }
+  }
+}

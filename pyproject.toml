@@ -1,0 +1,53 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "databricks-metadata-etl"
+version = "0.1.0"
+description = "Metadata contract and validation tools for a Databricks ETL framework."
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "jsonschema>=4.22,<5",
+  "PyYAML>=6,<7",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8,<9",
+]
+
+[tool.setuptools.packages.find]
+include = ["databricks_metadata_etl*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+# Long lines are tolerated until the codebase adopts `ruff format`.
+ignore = ["E501"]
+
+[tool.mypy]
+python_version = "3.12"
+files = ["databricks_metadata_etl", "jobs"]
+ignore_missing_imports = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+
+[dependency-groups]
+dev = [
+    "databricks-connect~=18.2.0",
+    "mypy>=2.4.1",
+    "pytest>=8.4.2",
+    "ruff>=0.17.6",
+]
+
+[tool.databricks.environment]
+environment_version = "5"
