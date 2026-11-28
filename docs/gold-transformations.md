@@ -132,6 +132,11 @@ $env:PYTHONPATH = (Get-Location).Path
 uv run python tests\databricks_gold_integration.py
 ```
 
+On 2026-11-28 this check passed on Serverless `DB_DEV`. Its first run found
+that the initial SCD2 table creation failed the contract: Spark marks the
+generated `true` current flag as non-nullable. Generated columns declared
+nullable are now wrapped so that their nullability matches the contract.
+
 ## Future extensions
 
 The implementation intentionally does not yet execute dependencies or quality

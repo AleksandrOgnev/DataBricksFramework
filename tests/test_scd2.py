@@ -7,7 +7,12 @@ import pytest
 
 from databricks_metadata_etl.framework.scd2 import (
     Scd2MergeSink,
+    _initial_expression,
     build_scd2_merge_sql,
+)
+from databricks_metadata_etl.framework.schema_contract import (
+    ColumnContract,
+    column_contracts,
 )
 from databricks_metadata_etl.metadata import (
     MetadataManager,
@@ -48,6 +53,21 @@ def test_generated_merge_contains_atomic_history_branches():
 def test_effective_at_must_be_iso_timestamp(effective_at):
     with pytest.raises(SchemaContractError, match="ISO-8601"):
         Scd2MergeSink().write(None, None, definition(), effective_at)
+
+
+@pytest.mark.parametrize("nullable", [True, False])
+def test_initial_generated_literal_matches_contract_nullability(nullable):
+    loaded = definition()
+    history = loaded.document["target"]["history"]
+    contract = next(c for c in column_contracts(loaded) if c.name == "is_current")
+    contract = ColumnContract(
+        contract.name, contract.data_type, nullable, contract.role, contract.source
+    )
+
+    expression = _initial_expression(contract, ("customer_id",), "2026-01-01", history)
+
+    expected = "CASE WHEN true THEN true END" if nullable else "true"
+    assert expression == f"{expected} AS `is_current`"
 
 
 def test_history_validation_rejects_source_supplied_system_column(tmp_path):

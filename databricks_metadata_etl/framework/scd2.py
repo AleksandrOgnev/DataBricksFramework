@@ -272,21 +272,31 @@ def _initial_expression(
 ) -> str:
     if column.source:
         return _q(column.name)
+    expression = _generated_initial_value(column, business_keys, effective_at, history)
+    if column.nullable:
+        # Spark marks literals as non-nullable; match the declared contract instead.
+        expression = f"CASE WHEN true THEN {expression} END"
+    return f"{expression} AS {_q(column.name)}"
+
+
+def _generated_initial_value(
+    column: ColumnContract,
+    business_keys: tuple[str, ...],
+    effective_at: str,
+    history: Mapping[str, object],
+) -> str:
     if column.role == "primary_key":
         key_json = ", ".join(_q(key) for key in business_keys)
         return (
             f"sha2(concat(to_json(struct({key_json})), '|', "
-            f"CAST('{effective_at}' AS STRING)), 256) AS {_q(column.name)}"
+            f"CAST('{effective_at}' AS STRING)), 256)"
         )
     if column.name == history["effective_to_column"]:
-        return f"CAST(NULL AS TIMESTAMP) AS {_q(column.name)}"
+        return "CAST(NULL AS TIMESTAMP)"
     if column.name == history["current_flag_column"]:
-        return f"true AS {_q(column.name)}"
+        return "true"
     if column.name == history["effective_from_column"]:
-        return (
-            f"CAST('{effective_at}' AS TIMESTAMP) "
-            f"AS {_q(column.name)}"
-        )
+        return f"CAST('{effective_at}' AS TIMESTAMP)"
     raise SchemaContractError(
         f"generated SCD2 column {column.name!r} is not mapped by target.history"
     )
