@@ -14,6 +14,11 @@
     "type": "csv",
     "connection_ref": "customer_landing_path",
     "path": "<environment-resolved-landing-path>",
+    "columns": [
+      {"name": "customer_id", "type": "string"},
+      {"name": "name", "type": "string"},
+      {"name": "updated_at", "type": "integer"}
+    ],
     "format_options": {
       "header": true,
       "delimiter": ",",
@@ -36,7 +41,7 @@
     "primary_key": ["customer_id"],
     "watermark": {
       "column": "updated_at",
-      "type": "timestamp"
+      "type": "integer"
     }
   },
   "transformations": [],

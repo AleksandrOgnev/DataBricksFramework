@@ -36,6 +36,46 @@ def _mapping(value: object) -> Mapping[str, object] | None:
     return None
 
 
+_WATERMARK_COLUMN_TYPES = {"timestamp": {"timestamp"}, "integer": {"integer", "long"}}
+
+
+def _source_column_issues(
+    source: Mapping[str, object], load: Mapping[str, object], ingestion: object
+) -> list[ValidationIssue]:
+    """Check declared file-source column types against the load contract."""
+    raw = source.get("columns")
+    if not isinstance(raw, Sequence):
+        return []
+    columns = [column for column in raw if isinstance(column, Mapping)]
+    if ingestion != "autoloader":
+        return [ValidationIssue(
+            "/source/columns", "source_columns_unsupported",
+            "declared source column types are currently supported only for Auto Loader",
+        )]
+    issues: list[ValidationIssue] = []
+    names = [str(column["name"]) for column in columns]
+    if len({name.casefold() for name in names}) != len(names):
+        issues.append(ValidationIssue(
+            "/source/columns", "duplicate_source_column",
+            "declared source column names must be unique (case-insensitive)",
+        ))
+    if any(name.casefold() == "_rescued_data" or name.startswith("_ingest_") for name in names):
+        issues.append(ValidationIssue(
+            "/source/columns", "reserved_source_column",
+            "declared source columns must not use framework or Auto Loader reserved names",
+        ))
+    declared = {str(column["name"]): str(column["type"]) for column in columns}
+    watermark = _mapping(load.get("watermark"))
+    if watermark is not None and str(watermark["column"]) in declared:
+        allowed = _WATERMARK_COLUMN_TYPES.get(str(watermark["type"]), set())
+        if declared[str(watermark["column"])] not in allowed:
+            issues.append(ValidationIssue(
+                "/source/columns", "watermark_column_type_mismatch",
+                "the watermark column's declared type must match load.watermark.type",
+            ))
+    return issues
+
+
 def _safe_schema_message(error: Any) -> str:
     keyword = error.validator
     if keyword == "required":
@@ -213,6 +253,7 @@ class MetadataValidator:
 
         source_type = source["type"]
         ingestion = load.get("ingestion", "batch")
+        issues.extend(_source_column_issues(source, load, ingestion))
         if ingestion == "autoloader":
             if source_type not in {"csv", "json", "parquet"}:
                 issues.append(

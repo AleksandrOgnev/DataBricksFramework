@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Any, cast
 
 from databricks_metadata_etl.framework.bronze import (
     _PROVENANCE_COLUMNS,
@@ -12,7 +13,10 @@ from databricks_metadata_etl.framework.bronze import (
     _quote_identifier,
     _sql_string,
 )
-from databricks_metadata_etl.framework.sources import AutoLoaderSourceConnector
+from databricks_metadata_etl.framework.sources import (
+    AutoLoaderSourceConnector,
+    declared_columns,
+)
 from databricks_metadata_etl.framework.types import DataFrameLike, SparkSessionLike
 from databricks_metadata_etl.metadata.errors import (
     BronzeProcessingError,
@@ -28,6 +32,29 @@ _FILE_PROVENANCE_COLUMNS = (
     "_ingest_file_modification_time",
 )
 _UNRESOLVED_PATH_MARKERS = ("<", ">", "${", "{{")
+RESCUED_DATA_COLUMN = "_rescued_data"
+
+
+def _validate_declared_types(batch: DataFrameLike, definition: PipelineDefinition) -> None:
+    """Fail when the stream's types differ from the declared columns.
+
+    This catches a schema location inferred before the declarations changed.
+    """
+    declared = declared_columns(definition)
+    if not declared:
+        return
+    fields = cast(Any, batch).schema.fields
+    actual = {field.name: field.dataType.simpleString().replace(" ", "") for field in fields}
+    for name, data_type in declared:
+        expected = data_type.lower().replace(" ", "")
+        if name not in actual:
+            raise BronzeProcessingError(f"source files are missing declared column {name!r}")
+        if actual[name] != expected:
+            raise BronzeProcessingError(
+                f"column {name!r} is read as {actual[name]} but declared as {expected}; "
+                "the Auto Loader schema location predates the declaration. Reset the "
+                "schema location, checkpoint, and target together"
+            )
 
 
 @dataclass(frozen=True)
@@ -72,6 +99,21 @@ class AutoLoaderBronzeProcessor:
                     epoch_id,
                 )
                 return
+            data_columns = [
+                column for column in batch.columns if column != RESCUED_DATA_COLUMN
+            ]
+            if RESCUED_DATA_COLUMN in batch.columns:
+                rescued = batch.filter(
+                    f"{_quote_identifier(RESCUED_DATA_COLUMN)} IS NOT NULL"
+                ).count()
+                if rescued:
+                    # The rescued values themselves are never logged: they are source data.
+                    raise BronzeProcessingError(
+                        f"{rescued} rows contain values that do not match the declared "
+                        "source column types or schema; nothing was written. Inspect "
+                        "the files in the landing location, fix them, and rerun"
+                    )
+            _validate_declared_types(batch, definition)
             watermark = definition.watermark_column
             if watermark is None:
                 raise BronzeProcessingError("Auto Loader requires a watermark column")
@@ -86,7 +128,7 @@ class AutoLoaderBronzeProcessor:
 
             reserved = set((*_PROVENANCE_COLUMNS, *_FILE_PROVENANCE_COLUMNS))
             collisions = sorted(
-                column for column in batch.columns if column.casefold() in reserved
+                column for column in data_columns if column.casefold() in reserved
             )
             if collisions:
                 raise BronzeProcessingError(
@@ -95,7 +137,7 @@ class AutoLoaderBronzeProcessor:
                 )
 
             enriched = batch.selectExpr(
-                *(_quote_identifier(column) for column in batch.columns),
+                *(_quote_identifier(column) for column in data_columns),
                 f"{_sql_string(definition.pipeline_id)} AS "
                 f"{_quote_identifier('_ingest_pipeline_id')}",
                 f"{_sql_string(definition.source_id)} AS "

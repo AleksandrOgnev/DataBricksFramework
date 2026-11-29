@@ -184,6 +184,43 @@ than or equal to the existing Bronze watermark. Older arrivals therefore do
 not regress the current state. Equal-watermark changed rows are allowed and
 must be governed by the source's event-order contract.
 
+### Declared column types
+
+Without declarations, Auto Loader reads every CSV and JSON column as a
+string. The watermark comparison is then a string comparison (`"10" < "9"`),
+and downstream contracts that expect numbers fail. Declare types in
+`source.columns`:
+
+```json
+"columns": [
+  {"name": "customer_id", "type": "string"},
+  {"name": "updated_at", "type": "integer"}
+]
+```
+
+- **Allowed types:** `string`, `integer`, `long`, `double`, `boolean`,
+  `date`, `timestamp`, or `decimal(p,s)`. Undeclared columns stay strings.
+- **Matched by name:** the declarations become Auto Loader `cloudFiles.schemaHints`,
+  which match columns by name, not position.
+- **Watermark type:** the watermark column's declared type must match
+  `load.watermark.type`.
+- **Bad values fail the run:** Auto Loader does not fail on a value that
+  cannot be parsed, even in `FAILFAST` mode. It sets the field to NULL and
+  copies the raw value to `_rescued_data`. The framework therefore fails the
+  micro-batch, writing nothing, when any row has rescued data, and reports
+  only the row count, since rescued values are source data. Rescued data
+  also captures a column whose case differs from the schema.
+- **`_rescued_data` is not stored:** the column is no longer written to
+  Bronze. An existing Auto Loader target created before this change still
+  has the column and fails the strict schema check; reset it together with
+  its checkpoint and schema location.
+- **Declarations are tied to the schema location:** the declared types are
+  checked against the stream's schema on every micro-batch. The inferred
+  schema is stored in the schema location, so a declaration changed after
+  the first run fails with a "schema location predates the declaration"
+  error. Recover by resetting the schema location, checkpoint, and target
+  together.
+
 Deployment supplies resolved landing, checkpoint, and schema locations as Job
 parameters. Checkpoint and schema locations must be distinct and durable. A
 checkpoint identifies one pipeline/source/target stream: do not reset it

@@ -44,17 +44,37 @@ def _definition(tmp_path: Path, **updates: object):
     return MetadataManager(SCHEMA_PATH).load_file(path)
 
 
+class FakeField:
+    def __init__(self, name: str, data_type: str) -> None:
+        self.name = name
+        self.dataType = self
+        self._type = data_type
+
+    def simpleString(self) -> str:
+        return self._type
+
+
 class FakeBatch:
-    def __init__(self, columns: list[str], row_count: int = 1) -> None:
+    def __init__(
+        self,
+        columns: list[str],
+        row_count: int = 1,
+        types: dict[str, str] | None = None,
+        rescued: int = 0,
+    ) -> None:
         self.columns = columns
         self.row_count = row_count
+        self.rescued = rescued
         self.expressions: tuple[str, ...] = ()
+        self.schema = type("Schema", (), {"fields": [
+            FakeField(name, (types or {}).get(name, "string")) for name in columns
+        ]})()
 
     def count(self) -> int:
         return self.row_count
 
-    def filter(self, _condition: str) -> FakeBatch:
-        return FakeBatch([], row_count=0)
+    def filter(self, condition: str) -> FakeBatch:
+        return FakeBatch([], row_count=self.rescued if "_rescued_data" in condition else 0)
 
     def selectExpr(self, *expressions: str) -> FakeBatch:
         result = FakeBatch(self.columns, self.row_count)
@@ -297,3 +317,79 @@ def test_autoloader_rejects_duplicate_keys_before_write(tmp_path: Path) -> None:
 class DuplicateRejectingSink:
     def write_guarded(self, *_args: object, **_kwargs: object) -> str:
         raise BronzeProcessingError("duplicate keys")
+
+
+DECLARED = [
+    {"name": "customer_id", "type": "string"},
+    {"name": "updated_at", "type": "timestamp"},
+    {"name": "amount", "type": "decimal(18,2)"},
+]
+
+
+def _run(tmp_path: Path, batch: FakeBatch, **updates: object) -> RecordingSink:
+    definition = _definition(tmp_path, source__columns=DECLARED, **updates)
+    sink = RecordingSink()
+    AutoLoaderBronzeProcessor(connector=FakeConnector(FakeStream([(batch, 0)])), sink=sink).process(
+        FakeSpark(), definition, "run-1",
+        checkpoint_location="/Volumes/dev/checkpoint", schema_location="/Volumes/dev/schema",
+    )
+    return sink
+
+
+def test_declared_columns_become_name_based_schema_hints(tmp_path: Path) -> None:
+    spark = FakeSpark()
+    connector = AutoLoaderSourceConnector(path_resolver=lambda _: "/Volumes/dev/landing")
+
+    connector.read(spark, _definition(tmp_path, source__columns=DECLARED), "/Volumes/dev/schema")
+
+    assert spark.readStream.options_received["cloudFiles.schemaHints"] == (
+        "`customer_id` STRING, `updated_at` TIMESTAMP, `amount` DECIMAL(18,2)"
+    )
+
+
+def test_typed_batch_is_written_without_the_rescued_data_column(tmp_path: Path) -> None:
+    batch = FakeBatch(
+        ["customer_id", "updated_at", "amount", "_rescued_data"],
+        types={"updated_at": "timestamp", "amount": "decimal(18,2)"},
+    )
+
+    sink = _run(tmp_path, batch)
+
+    expressions = sink.writes[0][0].expressions
+    assert "`amount`" in expressions
+    assert not any("_rescued_data" in expression for expression in expressions)
+
+
+def test_rescued_values_fail_closed_without_logging_them(tmp_path: Path) -> None:
+    batch = FakeBatch(
+        ["customer_id", "updated_at", "amount", "_rescued_data"],
+        types={"updated_at": "timestamp", "amount": "decimal(18,2)"},
+        rescued=2,
+    )
+
+    with pytest.raises(BronzeProcessingError, match="2 rows contain values that do not match"):
+        _run(tmp_path, batch)
+
+
+def test_stale_schema_location_types_are_rejected(tmp_path: Path) -> None:
+    batch = FakeBatch(["customer_id", "updated_at", "amount"], types={"amount": "decimal(18,2)"})
+
+    with pytest.raises(BronzeProcessingError, match="schema location predates"):
+        _run(tmp_path, batch)
+
+
+@pytest.mark.parametrize(
+    ("columns", "updates", "code"),
+    [
+        ([{"name": "updated_at", "type": "integer"}], {}, "watermark_column_type_mismatch"),
+        ([{"name": "a", "type": "string"}, {"name": "A", "type": "long"}], {},
+         "duplicate_source_column"),
+        ([{"name": "_rescued_data", "type": "string"}], {}, "reserved_source_column"),
+        ([{"name": "a", "type": "string"}], {"load__ingestion": "batch"},
+         "source_columns_unsupported"),
+    ],
+)
+def test_declared_columns_are_validated(tmp_path, columns, updates, code) -> None:
+    with pytest.raises(MetadataValidationError) as error:
+        _definition(tmp_path, source__columns=columns, **updates)
+    assert code in {issue.code for issue in error.value.issues}

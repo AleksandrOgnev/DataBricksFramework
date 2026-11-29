@@ -19,6 +19,28 @@ from databricks_metadata_etl.metadata.models import PipelineDefinition, SourceTy
 logger = logging.getLogger(__name__)
 
 _UNRESOLVED_PATH_MARKERS = ("<", ">", "${", "{{")
+_SPARK_TYPES = {
+    "string": "STRING",
+    "integer": "INT",
+    "long": "BIGINT",
+    "double": "DOUBLE",
+    "boolean": "BOOLEAN",
+    "date": "DATE",
+    "timestamp": "TIMESTAMP",
+}
+
+
+def declared_columns(definition: PipelineDefinition) -> tuple[tuple[str, str], ...]:
+    """Return ``(name, Spark SQL type)`` for metadata-declared source columns."""
+    source = cast(Mapping[str, object], definition.document["source"])
+    raw = source.get("columns") or ()
+    result: list[tuple[str, str]] = []
+    for column in cast(tuple[Mapping[str, object], ...], raw):
+        data_type = str(column["type"])
+        result.append(
+            (str(column["name"]), _SPARK_TYPES.get(data_type, data_type.upper()))
+        )
+    return tuple(result)
 
 
 class SourceConnector(Protocol):
@@ -107,6 +129,14 @@ class AutoLoaderSourceConnector:
             .option("cloudFiles.schemaEvolutionMode", "failOnNewColumns")
             .options(**dict(options))
         )
+        hints = declared_columns(definition)
+        if hints:
+            # Hints are name-based; mismatching values land in _rescued_data,
+            # which the Auto Loader processor rejects.
+            reader = reader.option(
+                "cloudFiles.schemaHints",
+                ", ".join(f"`{name}` {data_type}" for name, data_type in hints),
+            )
         logger.info(
             "Created Auto Loader source for pipeline %s",
             definition.pipeline_id,

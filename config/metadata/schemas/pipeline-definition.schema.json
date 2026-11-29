@@ -103,6 +103,28 @@
           "type": "string",
           "description": "Environment-resolved path or governed volume reference; no embedded credentials."
         },
+        "columns": {
+          "type": "array",
+          "minItems": 1,
+          "description": "Declared file-source column types, matched by name. Undeclared columns are read as strings.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "type"],
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+              },
+              "type": {
+                "anyOf": [
+                  {"enum": ["string", "integer", "long", "double", "boolean", "date", "timestamp"]},
+                  {"type": "string", "pattern": "^decimal\\(([1-9]|[1-2][0-9]|3[0-8]),([0-9]|[1-2][0-9]|3[0-8])\\)$"}
+                ]
+              }
+            }
+          }
+        },
         "format_options": {
           "type": "object",
           "propertyNames": {
