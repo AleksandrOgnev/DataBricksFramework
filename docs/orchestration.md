@@ -4,9 +4,12 @@
 
 Implemented:
 
-- **Increment 1, load groups and generated jobs.** On 2026-11-28,
-  `databricks bundle validate --strict` accepted the generated job for `dev`.
-  It has not been deployed or run as a job.
+- **Increment 1, load groups and generated jobs.** On 2026-11-29 the Bundle
+  was deployed to `dev` and `load-group-customers_daily` ran twice on
+  Serverless, both runs `SUCCESS` on all six tasks. Run 1 loaded a landed
+  CSV through Auto Loader, Silver, and both Gold models; the independent
+  orders branch ran in parallel. Run 2 had no new files and changed zero
+  rows in every table, including SCD2.
 - **Increment 2, the append-only run log, write metrics, and load overview
   views.** On 2026-11-28,
   [databricks_orchestration_integration.py](../tests/databricks_orchestration_integration.py)
@@ -208,13 +211,17 @@ Unity Catalog managed tables, or schedule `OPTIMIZE`, which does not conflict
 with blind appends. Set retention for run events and quality results
 explicitly.
 
-## Not yet verified
+## Dev deployment notes
 
-The generated job has not been deployed or run as a Lakeflow Job; the live
-check runs the same task runner through Databricks Connect. Not yet proven:
-
-- **Auto Loader to Silver column types:** the Auto Loader Bronze step reads
-  CSV columns as strings unless type inference is configured, while the
-  example Gold contract expects an integer `updated_at`.
-- **What a job run needs:** approval to deploy to `dev`, landing files in the
-  configured Volume path, and the `_framework` storage directory.
+- **Deployed state:** the trigger is deployed paused, and `mode: development`
+  pauses triggers too. Runs so far were started manually with
+  `databricks bundle run load_group_customers_daily`.
+- **Root Bundle variables:** the standalone `bronze_ingestion` and
+  `bronze_autoloader` jobs have required variables, so every deploy of the
+  root Bundle must pass them. Reuse the deployed values to keep those jobs
+  unchanged.
+- **External inputs:** `brz_orders` is not written by any group member, so
+  it must already exist. In dev it was seeded from
+  `config/metadata/examples/orders-test.csv`.
+- **Column types:** Auto Loader column types come from `source.columns`; see
+  [bronze-ingestion.md](./bronze-ingestion.md#declared-column-types).
