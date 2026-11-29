@@ -270,6 +270,8 @@ explicitly.
   before its first run.
 - **Merge-only Gold keeps removed keys:** `gld_FactOrders` merges without
   deletes. After `slv_orders` was rebuilt, the old seed orders 1001-1003
-  remained in it in dev.
+  remained in it. On 2026-11-29 it was dropped and rebuilt by run 7, which
+  changed nothing else. The window model replaced its same 3 rows (3 written,
+  3 deleted), confirming that a replayed window is idempotent.
 - **Column types:** Auto Loader column types come from `source.columns`; see
   [bronze-ingestion.md](./bronze-ingestion.md#declared-column-types).
