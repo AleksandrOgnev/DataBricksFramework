@@ -42,14 +42,16 @@ A load group is a set of pipelines started together by one trigger:
 ```yaml
 # config/load_groups/customers_daily.yaml
 id: customers_daily
-description: Customer and order domain, from landed customer files to Gold.
+description: Customer and order domain, from landed customer and order files to Gold.
 pipelines:
   - customers_autoloader_ingest
   - customers_silver_full_snapshot
   - customers_gold
   - customers_gold_scd2
+  - orders_autoloader_ingest
   - orders_silver_full_snapshot
   - fact_orders_gold
+  - fact_orders_window_gold
 ```
 
 The file does not list an order. The generator builds the dependency graph
@@ -66,12 +68,22 @@ from metadata:
 
 ```mermaid
 flowchart LR
-  T["file arrival (paused)"] --> A["customers_autoloader_ingest"]
+  T["file arrival on landing/ (paused)"] --> A["customers_autoloader_ingest"]
   A --> S["customers_silver_full_snapshot"]
   S --> G1["customers_gold"]
   S --> G2["customers_gold_scd2"]
-  O["orders_silver_full_snapshot"] --> F["fact_orders_gold"]
+  T --> B["orders_autoloader_ingest"]
+  B --> O["orders_silver_full_snapshot"]
+  O --> F["fact_orders_gold"]
+  O --> W["fact_orders_window_gold"]
 ```
+
+The trigger watches `landing/`. A file arrival trigger also checks every
+subdirectory
+([docs](https://docs.databricks.com/aws/en/jobs/file-arrival-triggers)), so
+a file landed in `landing/customers/` or `landing/orders/` starts the
+group. Each Auto Loader task picks up only new files from its own
+connection path.
 
 Generation fails when:
 
@@ -235,8 +247,12 @@ explicitly.
   `bronze_autoloader` jobs have required variables, so every deploy of the
   root Bundle must pass them. Reuse the deployed values to keep those jobs
   unchanged.
-- **External inputs:** `brz_orders` is not written by any group member, so
-  it must already exist. In dev it was seeded from
-  `config/metadata/examples/orders-test.csv`.
+- **Orders Bronze:** `orders_autoloader_ingest` writes `brz_orders` from
+  `landing/orders/` with declared types, including `order_date` as `DATE`.
+  It replaced the manually seeded `brz_orders` (string columns, no
+  `order_date`), which had no writer in the group. Because the schema is
+  strict, moving an existing environment to it means recreating `brz_orders`
+  and `slv_orders` once. A sample file is
+  `tests/fixtures/orders_dated_batch_001.csv`.
 - **Column types:** Auto Loader column types come from `source.columns`; see
   [bronze-ingestion.md](./bronze-ingestion.md#declared-column-types).

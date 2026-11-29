@@ -13,7 +13,7 @@
     "id": "silver_orders",
     "type": "delta",
     "connection_ref": "silver_order_table",
-    "object": "example_catalog.silver.orders_dated",
+    "object": "example_catalog.silver.orders",
     "format_options": {}
   },
   "target": {

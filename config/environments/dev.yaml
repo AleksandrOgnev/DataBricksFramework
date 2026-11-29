@@ -25,12 +25,14 @@ storage_root: /Volumes/alekscatalog/aleksschema/alexvolume/_framework
 # connection_ref -> landing location for file sources.
 connections:
   customer_landing_path: /Volumes/alekscatalog/aleksschema/alexvolume/landing/customers/
+  order_landing_path: /Volumes/alekscatalog/aleksschema/alexvolume/landing/orders/
 
 # One trigger per load group. Deployed paused unless paused: false is reviewed in.
+# File arrival checks subdirectories, so landing/ covers customers/ and orders/.
 triggers:
   customers_daily:
     file_arrival:
-      url: /Volumes/alekscatalog/aleksschema/alexvolume/landing/customers/
+      url: /Volumes/alekscatalog/aleksschema/alexvolume/landing/
 
 # Job-level settings for every generated load-group job. Serverless sizes
 # compute automatically; STANDARD costs less but starts in about 4-6 minutes.

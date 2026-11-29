@@ -2,11 +2,13 @@
 # inferred from each pipeline's declared sources and Gold model inputs, plus any
 # explicit pipeline.dependencies.
 id: customers_daily
-description: Customer and order domain, from landed customer files to Gold.
+description: Customer and order domain, from landed customer and order files to Gold.
 pipelines:
   - customers_autoloader_ingest
   - customers_silver_full_snapshot
   - customers_gold
   - customers_gold_scd2
+  - orders_autoloader_ingest
   - orders_silver_full_snapshot
   - fact_orders_gold
+  - fact_orders_window_gold

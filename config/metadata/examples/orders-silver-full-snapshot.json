@@ -52,7 +52,7 @@
       "stage": "silver",
       "operation": "select",
       "parameters": {
-        "columns": ["customer_id", "order_id", "amount", "updated_at"]
+        "columns": ["customer_id", "order_id", "order_date", "amount", "updated_at"]
       }
     }
   ],

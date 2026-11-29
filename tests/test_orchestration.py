@@ -22,6 +22,7 @@ from databricks_metadata_etl.orchestration.graph import (
     LoadGroup,
     LoadGroupError,
     build_graph,
+    load_group,
     undeclared_table_references,
 )
 from databricks_metadata_etl.orchestration.run_log import (
@@ -56,6 +57,18 @@ def test_dependencies_are_inferred_from_declared_lineage():
         ("fact_orders_gold", ()),
     ]
     assert tasks[-1].external_inputs == ("example_catalog.silver.orders",)
+
+
+def test_orders_branch_runs_from_landed_files_to_both_gold_models():
+    tasks = build_graph(load_group(ROOT / "config" / "load_groups" / "customers_daily.yaml"),
+                        DEFINITIONS)
+    upstream = {t.pipeline_id: t.depends_on for t in tasks}
+
+    assert upstream["orders_autoloader_ingest"] == ()
+    assert upstream["orders_silver_full_snapshot"] == ("orders_autoloader_ingest",)
+    assert upstream["fact_orders_gold"] == ("orders_silver_full_snapshot",)
+    assert upstream["fact_orders_window_gold"] == ("orders_silver_full_snapshot",)
+    assert all(not t.external_inputs for t in tasks)
 
 
 def test_two_writers_of_one_table_are_rejected():

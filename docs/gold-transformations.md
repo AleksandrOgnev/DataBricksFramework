@@ -230,7 +230,10 @@ WHERE order_date >= :window_start
 ```
 
 See [orders-gold-window.json](../config/metadata/examples/orders-gold-window.json)
-and [fact_orders_window.sql](../sql_models/gold/fact_orders_window.sql).
+and [fact_orders_window.sql](../sql_models/gold/fact_orders_window.sql). The
+model reads Silver orders, which get `order_date` from the
+`orders_autoloader_ingest` Bronze pipeline, and runs in the
+`customers_daily` load group after `orders_silver_full_snapshot`.
 
 **How it works**
 

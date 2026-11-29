@@ -1,0 +1,55 @@
+{
+  "metadata_schema_version": "1.0",
+  "pipeline": {
+    "id": "orders_autoloader_ingest",
+    "definition_version": "1.0.0",
+    "name": "Order Auto Loader ingestion",
+    "description": "Discover and merge incremental dated order CSV files into Bronze.",
+    "owner": "data-platform",
+    "enabled": true,
+    "dependencies": []
+  },
+  "source": {
+    "id": "order_landing",
+    "type": "csv",
+    "connection_ref": "order_landing_path",
+    "path": "<environment-resolved-landing-path>",
+    "columns": [
+      {"name": "customer_id", "type": "string"},
+      {"name": "order_id", "type": "long"},
+      {"name": "order_date", "type": "date"},
+      {"name": "amount", "type": "decimal(18,2)"},
+      {"name": "updated_at", "type": "integer"}
+    ],
+    "format_options": {
+      "header": true,
+      "delimiter": ",",
+      "mode": "FAILFAST"
+    }
+  },
+  "target": {
+    "catalog": "example_catalog",
+    "target_schema": "bronze",
+    "table": "orders",
+    "format": "delta",
+    "layer": "bronze",
+    "write_mode": "merge",
+    "schema_evolution": "strict",
+    "partition_by": []
+  },
+  "load": {
+    "mode": "incremental",
+    "ingestion": "autoloader",
+    "primary_key": ["order_id"],
+    "watermark": {
+      "column": "updated_at",
+      "type": "integer"
+    }
+  },
+  "transformations": [],
+  "quality_rules": [],
+  "operational": {
+    "max_retries": 0,
+    "timeout_minutes": 60
+  }
+}

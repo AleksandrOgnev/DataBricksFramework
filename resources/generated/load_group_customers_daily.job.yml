@@ -4,7 +4,7 @@ resources:
   jobs:
     load_group_customers_daily:
       name: load-group-customers_daily
-      description: Customer and order domain, from landed customer files to Gold.
+      description: Customer and order domain, from landed customer and order files to Gold.
       max_concurrent_runs: 1
       queue:
         enabled: true
@@ -117,8 +117,35 @@ resources:
           - '{{task.run_id}}'
           - --effective-at
           - '{{job.start_time.iso_datetime}}'
+      - task_key: orders_autoloader_ingest
+        description: 'bronze: example_catalog.bronze.orders'
+        environment_key: framework
+        timeout_seconds: 3600
+        max_retries: 0
+        spark_python_task:
+          python_file: ../../jobs/run_pipeline.py
+          parameters:
+          - --schema-path
+          - ${workspace.file_path}/config/metadata/schemas/pipeline-definition.schema.json
+          - --definition-path
+          - ${workspace.file_path}/config/metadata/examples/orders-bronze-autoloader.json
+          - --environment-path
+          - ${workspace.file_path}/config/environments/${bundle.target}.yaml
+          - --sql-model-root
+          - ${workspace.file_path}/sql_models
+          - --load-group
+          - customers_daily
+          - --run-id
+          - '{{job.run_id}}'
+          - --task-run-id
+          - '{{task.run_id}}'
+          - --effective-at
+          - '{{job.start_time.iso_datetime}}'
       - task_key: orders_silver_full_snapshot
         description: 'silver: example_catalog.silver.orders'
+        depends_on:
+        - task_key: orders_autoloader_ingest
+        run_if: ALL_SUCCESS
         environment_key: framework
         timeout_seconds: 3600
         max_retries: 0
@@ -168,6 +195,34 @@ resources:
           - '{{task.run_id}}'
           - --effective-at
           - '{{job.start_time.iso_datetime}}'
+      - task_key: fact_orders_window_gold
+        description: 'gold: example_catalog.gold.fact_orders_window'
+        depends_on:
+        - task_key: orders_silver_full_snapshot
+        run_if: ALL_SUCCESS
+        environment_key: framework
+        timeout_seconds: 7200
+        max_retries: 1
+        min_retry_interval_millis: 60000
+        spark_python_task:
+          python_file: ../../jobs/run_pipeline.py
+          parameters:
+          - --schema-path
+          - ${workspace.file_path}/config/metadata/schemas/pipeline-definition.schema.json
+          - --definition-path
+          - ${workspace.file_path}/config/metadata/examples/orders-gold-window.json
+          - --environment-path
+          - ${workspace.file_path}/config/environments/${bundle.target}.yaml
+          - --sql-model-root
+          - ${workspace.file_path}/sql_models
+          - --load-group
+          - customers_daily
+          - --run-id
+          - '{{job.run_id}}'
+          - --task-run-id
+          - '{{task.run_id}}'
+          - --effective-at
+          - '{{job.start_time.iso_datetime}}'
       environments:
       - environment_key: framework
         spec:
@@ -183,4 +238,4 @@ targets:
           trigger:
             pause_status: PAUSED
             file_arrival:
-              url: /Volumes/alekscatalog/aleksschema/alexvolume/landing/customers/
+              url: /Volumes/alekscatalog/aleksschema/alexvolume/landing/
