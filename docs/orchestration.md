@@ -19,6 +19,15 @@ Implemented:
   with one unchanged row (1001) and one real change (1003). Bronze recorded
   exactly 1 update, 1001 kept its original file provenance, and Silver, Gold,
   and SCD2 each applied the single change.
+- **Dated orders in the group.** On 2026-11-29 the group was redeployed with
+  eight tasks: the new `orders_autoloader_ingest` and `fact_orders_window_gold`.
+  `brz_orders` and `slv_orders` were recreated with the typed schema. Run 5
+  failed only in `orders_autoloader_ingest`, because `landing/orders/` was
+  empty; see the Auto Loader note below. Run 6 landed
+  `orders_dated_batch_001.csv` (4 orders) and succeeded on all eight tasks.
+  Bronze and Silver loaded 4 rows with `order_date` as `DATE`. The window
+  model wrote the 3 orders on or after 2026-11-22 (run date minus 7 days)
+  and excluded the 2026-11-10 order. The customer branch changed 0 rows.
 - **Increment 2, the append-only run log, write metrics, and load overview
   views.** On 2026-11-28,
   [databricks_orchestration_integration.py](../tests/databricks_orchestration_integration.py)
@@ -254,5 +263,13 @@ explicitly.
   strict, moving an existing environment to it means recreating `brz_orders`
   and `slv_orders` once. A sample file is
   `tests/fixtures/orders_dated_batch_001.csv`.
+- **Empty landing paths fail:** on its first run, Auto Loader fails with
+  `CF_EMPTY_DIR_FOR_SCHEMA_INFERENCE` if the connection path has no files,
+  even with declared column types, and the task's downstream tasks are
+  skipped. Land at least one file in every Auto Loader path of a group
+  before its first run.
+- **Merge-only Gold keeps removed keys:** `gld_FactOrders` merges without
+  deletes. After `slv_orders` was rebuilt, the old seed orders 1001-1003
+  remained in it in dev.
 - **Column types:** Auto Loader column types come from `source.columns`; see
   [bronze-ingestion.md](./bronze-ingestion.md#declared-column-types).
