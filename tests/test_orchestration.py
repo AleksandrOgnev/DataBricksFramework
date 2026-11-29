@@ -153,6 +153,8 @@ def test_sql_lineage_guard_reports_direct_table_names_only_in_code():
                    "numTargetRowsDeleted": "3", "numOutputRows": "99"}, (1, 2, 3)),
         ("CREATE TABLE AS SELECT", {"numOutputRows": "5"}, (5, 0, 0)),
         ("WRITE", {"numOutputRows": "4"}, (4, 0, 0)),
+        ("WRITE", {"numOutputRows": "3", "numCopiedRows": "1", "numDeletedRows": "2"},
+         (2, 0, 2)),
         ("UPDATE", {"numUpdatedRows": "2"}, (0, 2, 0)),
         ("DELETE", {"numDeletedRows": "7"}, (0, 0, 7)),
         ("OPTIMIZE", {"numOutputRows": "1000"}, (0, 0, 0)),

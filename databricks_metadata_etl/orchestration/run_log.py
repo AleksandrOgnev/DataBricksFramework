@@ -253,7 +253,13 @@ def operation_counts(operation: str, metrics: Mapping[str, object]) -> tuple[int
             _metric(metrics, "numTargetRowsDeleted"),
         )
     if operation in _APPEND_OPERATIONS:
-        return _metric(metrics, "numOutputRows"), 0, 0
+        # A replaceWhere overwrite also removes rows and may rewrite (copy)
+        # unchanged rows from touched files; copied rows are not new data.
+        return (
+            _metric(metrics, "numOutputRows") - _metric(metrics, "numCopiedRows"),
+            0,
+            _metric(metrics, "numDeletedRows"),
+        )
     if operation == "UPDATE":
         return 0, _metric(metrics, "numUpdatedRows"), 0
     if operation == "DELETE":

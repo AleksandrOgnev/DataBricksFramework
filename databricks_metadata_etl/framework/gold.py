@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from typing import Any, Protocol, cast
 
@@ -17,6 +18,12 @@ from databricks_metadata_etl.framework.quality import (
 from databricks_metadata_etl.framework.scd2 import Scd2MergeSink
 from databricks_metadata_etl.framework.schema_contract import validate_output_schema
 from databricks_metadata_etl.framework.types import DataFrameLike
+from databricks_metadata_etl.framework.window_refresh import (
+    WINDOW_START_ARGUMENT,
+    WindowReplaceSink,
+    resolve_window,
+    window_config,
+)
 from databricks_metadata_etl.metadata import GoldProcessingError, PipelineDefinition
 
 _IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -91,11 +98,13 @@ class GoldProcessor:
         sink: DeltaMergeSink | None = None,
         scd2_sink: Scd2MergeSink | None = None,
         quality: QualityEngine | None = None,
+        window_sink: WindowReplaceSink | None = None,
     ) -> None:
         self._sql_models = sql_models
         self._sink = sink or DeltaMergeSink()
         self._scd2_sink = scd2_sink or Scd2MergeSink()
         self._quality = quality
+        self._window_sink = window_sink or WindowReplaceSink()
 
     def process(
         self,
@@ -104,17 +113,21 @@ class GoldProcessor:
         *,
         effective_at: str | None = None,
         run_id: str | None = None,
+        window_start: date | None = None,
     ) -> GoldResult:
+        refresh = window_config(definition)
+        windowed = refresh is not None and refresh.get("strategy") == "window_replace"
         if (
             not definition.enabled
             or definition.source_type != "delta"
             or definition.target_layer != "gold"
             or definition.load_mode != "full"
-            or definition.write_mode != "merge"
+            or definition.write_mode != ("overwrite" if windowed else "merge")
             or not definition.primary_key
         ):
             raise GoldProcessingError(
-                "Gold SQL models require an enabled full Delta-to-Gold keyed merge"
+                "Gold SQL models require an enabled full Delta-to-Gold keyed merge, "
+                "or overwrite with a window_replace refresh"
             )
         if definition.dependencies:
             raise GoldProcessingError("Gold does not execute dependencies")
@@ -165,6 +178,16 @@ class GoldProcessor:
             for value in bound_arguments.values()
         ):
             raise GoldProcessingError("SQL arguments must contain only scalar values")
+        window = None
+        if windowed:
+            if WINDOW_START_ARGUMENT in bound_arguments:
+                raise GoldProcessingError(
+                    f"{WINDOW_START_ARGUMENT!r} is reserved for the refresh window"
+                )
+            window = resolve_window(
+                definition, effective_at=effective_at, window_start=window_start
+            )
+            bound_arguments[WINDOW_START_ARGUMENT] = window.start
 
         model = self._sql_models.load(code_ref)
         dataframe = spark.sql(model, bound_arguments)
@@ -183,10 +206,11 @@ class GoldProcessor:
             raise GoldProcessingError(
                 "SCD2 Gold models require an effective_at timestamp"
             )
-        # Quarantined keys would look like deletions to an SCD2 expire/fail policy.
-        allow_quarantine = history is None or (
+        # Quarantined keys would look like deletions to an SCD2 expire/fail policy,
+        # and would be removed from a replaced window.
+        allow_quarantine = window is None and (history is None or (
             isinstance(history, Mapping) and history.get("delete_policy") == "ignore"
-        )
+        ))
         outcome = apply_quality_gate(
             self._quality, cast(Any, spark), cast(Any, dataframe), definition, run_id,
             allow_quarantine=allow_quarantine,
@@ -196,6 +220,9 @@ class GoldProcessor:
             action = self._scd2_sink.write(
                 spark, dataframe, definition, cast(str, effective_at)
             )
+        elif window is not None:
+            self._validate_target_schema(spark, target, dataframe)
+            action = self._window_sink.write(spark, dataframe, definition, window)
         else:
             self._validate_target_schema(spark, target, dataframe)
             action = self._sink.write(spark, dataframe, definition)

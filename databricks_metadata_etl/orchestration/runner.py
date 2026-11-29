@@ -211,10 +211,12 @@ def _execute(
         return silver.action, silver.quality
 
     target_metadata = definition.document["target"]
-    has_history = isinstance(target_metadata, Mapping) and "history" in target_metadata
+    needs_time = isinstance(target_metadata, Mapping) and (
+        "history" in target_metadata or "refresh" in target_metadata
+    )
     registry = SqlModelRegistry(sql_model_root, set(_code_refs(definition)))
     gold = GoldProcessor(registry, quality=quality).process(
-        spark, definition, effective_at=effective_at if has_history else None, run_id=run_id
+        spark, definition, effective_at=effective_at if needs_time else None, run_id=run_id
     )
     return gold.action, gold.quality
 

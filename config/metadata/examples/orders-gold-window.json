@@ -1,0 +1,75 @@
+{
+  "metadata_schema_version": "1.0",
+  "pipeline": {
+    "id": "fact_orders_window_gold",
+    "definition_version": "1.0.0",
+    "name": "FactOrders Gold model (window replace)",
+    "description": "Recompute the last 7 days of order facts and replace that window atomically.",
+    "owner": "data-platform",
+    "enabled": true,
+    "dependencies": []
+  },
+  "source": {
+    "id": "silver_orders",
+    "type": "delta",
+    "connection_ref": "silver_order_table",
+    "object": "example_catalog.silver.orders_dated",
+    "format_options": {}
+  },
+  "target": {
+    "catalog": "example_catalog",
+    "target_schema": "gold",
+    "table": "fact_orders_window",
+    "format": "delta",
+    "layer": "gold",
+    "write_mode": "overwrite",
+    "schema_evolution": "strict",
+    "partition_by": [],
+    "cluster_by": ["order_date", "order_id"],
+    "refresh": {
+      "strategy": "window_replace",
+      "column": "order_date",
+      "lookback_days": 7
+    },
+    "output_schema": {
+      "columns": [
+        {"name": "order_id", "type": "long", "nullable": true, "role": "primary_key"},
+        {"name": "customer_id", "type": "string", "nullable": true, "role": "operational"},
+        {"name": "order_date", "type": "date", "nullable": true, "role": "operational"},
+        {"name": "amount", "type": "decimal(18,2)", "nullable": true, "role": "operational"}
+      ]
+    }
+  },
+  "load": {
+    "mode": "full",
+    "primary_key": ["order_id"]
+  },
+  "transformations": [
+    {
+      "id": "fact_orders_window_model",
+      "stage": "gold",
+      "operation": "sql_model",
+      "parameters": {
+        "inputs": {},
+        "arguments": {}
+      },
+      "code_ref": "gold/fact_orders_window.sql"
+    }
+  ],
+  "quality_rules": [
+    {
+      "id": "order_date_present",
+      "stage": "gold",
+      "type": "not_null",
+      "columns": ["order_date"],
+      "severity": "error",
+      "action": "fail",
+      "threshold": 0.0,
+      "parameters": {}
+    }
+  ],
+  "operational": {
+    "max_retries": 1,
+    "timeout_minutes": 120
+  }
+}

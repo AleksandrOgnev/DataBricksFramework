@@ -210,7 +210,86 @@ passed on Serverless `DB_DEV`. It created a clustered table, re-clustered an
 existing unclustered table, and confirmed that `matched` validation allowed
 a duplicate key the load does not touch and rejected one it does.
 
+## Refresh strategy: window replace
+
+For large fact tables where only recent data changes, recompute just a
+recent window instead of the whole model:
+
+```json
+"target": {
+  "write_mode": "overwrite",
+  "cluster_by": ["order_date", "order_id"],
+  "refresh": {"strategy": "window_replace", "column": "order_date", "lookback_days": 7}
+}
+```
+
+```sql
+SELECT order_id, customer_id, order_date, CAST(amount AS DECIMAL(18, 2)) AS amount
+FROM silver_orders
+WHERE order_date >= :window_start
+```
+
+See [orders-gold-window.json](../config/metadata/examples/orders-gold-window.json)
+and [fact_orders_window.sql](../sql_models/gold/fact_orders_window.sql).
+
+**How it works**
+
+1. **Window start:** `window_start` = run date − `lookback_days`. In load
+   groups the run date is `{{job.start_time}}` (UTC), so a repair run
+   recomputes the same window.
+2. **The model:** the framework binds `:window_start` as a SQL `DATE`
+   parameter, and the model must return only rows with
+   `column >= :window_start`. `window_start` is a reserved argument name.
+3. **The write:** the result replaces every target row with
+   `column >= window_start` in **one Delta commit**
+   (`replaceWhere`). Readers see either the old window or the new one, never
+   a mix, and rows before the window are not modified.
+4. **Inside the window, the result is the truth:** changed rows are
+   replaced, new rows inserted, and rows that disappeared from the model's
+   output are deleted.
+
+**Safety checks before writing**
+
+| Check | Why |
+|---|---|
+| Every result row is inside the window (and not NULL) | A row outside would land in the table but never be replaced again. |
+| Result primary keys are unique | Same as keyed merges. |
+| No result key already exists in a target row *before* the window | It would create a duplicate. The window column must not change for an existing key. |
+| An empty result does not wipe a non-empty window | Protects against an empty or broken upstream. Opt out with `allow_empty_window: true`. |
+| Quarantine rules are rejected | Quarantined rows would simply vanish from the replaced window. Use `fail` or `warn`. |
+
+`overwrite` remains invalid unless `target.refresh` declares this scope.
+`window_replace` cannot be combined with SCD2 history.
+
+**Choosing the lookback:** it must cover the latest a source row can still
+change (late-arriving data). Changes older than the window are never picked
+up; the trade-off is cost (larger window) against staleness. Clustering on
+the window column lets the replace and the model's filter skip old files.
+
+**Backfill / first load:** the first run creates the table from that run's
+window only. To load history, call
+`GoldProcessor.process(..., window_start=date(...))` once with an early
+start date (for example from a notebook or Databricks Connect). Repeating a
+backfill is safe, because it replaces the same range.
+
+**Run log:** the replace is recorded as rows deleted from the window
+(`numDeletedRows`) plus rows written. Unchanged rows that Delta rewrote
+(`numCopiedRows`) are not counted, and updates are not distinguished from
+delete plus insert.
+
+On 2026-11-29,
+[databricks_window_refresh_integration.py](../tests/databricks_window_refresh_integration.py)
+passed on Serverless `DB_DEV`. It covered a backfill create, then a 7-day
+replace that updated, deleted, and inserted inside the window while leaving
+an older row whose source had changed untouched, in one data commit. It also
+covered rejection of an empty result and of a key moving into the window,
+and the run-log metrics (2 inserted, 2 deleted). Auto-compaction may add an
+`OPTIMIZE` commit after the write; it changes no rows.
+
 ## Future extensions
+
+Other refresh strategies, incrementally refreshed materialized views and
+changed-key recompute for SCD2, are not implemented yet.
 
 The implementation intentionally does not yet execute dependencies, resolve
 environment-specific input mappings, refresh materialized views, or support

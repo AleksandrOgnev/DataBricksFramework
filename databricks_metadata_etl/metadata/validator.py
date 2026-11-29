@@ -39,6 +39,43 @@ def _mapping(value: object) -> Mapping[str, object] | None:
 _WATERMARK_COLUMN_TYPES = {"timestamp": {"timestamp"}, "integer": {"integer", "long"}}
 
 
+def _refresh_issues(
+    target: Mapping[str, object], document: Mapping[str, object]
+) -> list[ValidationIssue]:
+    """Check a window_replace refresh against the target and quality contract."""
+    refresh = cast(Mapping[str, object], target["refresh"])
+    issues: list[ValidationIssue] = []
+
+    def issue(code: str, message: str) -> None:
+        issues.append(ValidationIssue("/target/refresh", code, message))
+
+    if target["layer"] != "gold" or target["write_mode"] != "overwrite":
+        issue("refresh_contract", "window_replace requires a Gold target with write_mode overwrite")
+    if target.get("history") is not None:
+        issue("refresh_history_unsupported", "window_replace cannot be combined with SCD2 history")
+    output_schema = _mapping(target.get("output_schema"))
+    columns = output_schema.get("columns") if output_schema else None
+    declared = {
+        str(column["name"]): str(column["type"])
+        for column in (columns if isinstance(columns, Sequence) else ())
+        if isinstance(column, Mapping)
+    }
+    if declared.get(str(refresh["column"])) not in {"date", "timestamp"}:
+        issue(
+            "refresh_column_invalid",
+            "the window column must be a date or timestamp column in target.output_schema",
+        )
+    rules = document.get("quality_rules")
+    if isinstance(rules, Sequence) and any(
+        isinstance(rule, Mapping) and rule.get("action") == "quarantine" for rule in rules
+    ):
+        issue(
+            "refresh_quarantine_unsupported",
+            "quarantine would remove rows from a replaced window; use fail or warn",
+        )
+    return issues
+
+
 def _physical_layout_issues(target: Mapping[str, object]) -> list[ValidationIssue]:
     """Check clustering and key-validation settings against the target contract."""
     issues: list[ValidationIssue] = []
@@ -478,14 +515,17 @@ class MetadataValidator:
                     "merge writes require at least one primary key column",
                 )
             )
-        if target["write_mode"] == "overwrite":
+        refresh = _mapping(target.get("refresh"))
+        if target["write_mode"] == "overwrite" and refresh is None:
             issues.append(
                 ValidationIssue(
                     "/target/write_mode",
                     "overwrite_not_supported",
-                    "overwrite is disabled until an explicit replacement scope and approval policy are defined",
+                    "overwrite requires an explicit replacement scope (target.refresh)",
                 )
             )
+        if refresh is not None:
+            issues.extend(_refresh_issues(target, document))
 
         catalog = target["catalog"]
         if (

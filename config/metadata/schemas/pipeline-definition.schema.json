@@ -221,6 +221,18 @@
           "enum": ["full", "matched"],
           "description": "full: reject NULL or duplicate keys anywhere in the existing target. matched: reject duplicates only among target rows matching incoming keys."
         },
+        "refresh": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["strategy", "column", "lookback_days"],
+          "description": "Gold refresh scope. window_replace recomputes rows with column >= run date - lookback_days and replaces that range atomically; requires write_mode overwrite.",
+          "properties": {
+            "strategy": {"const": "window_replace"},
+            "column": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"},
+            "lookback_days": {"type": "integer", "minimum": 0, "maximum": 3660},
+            "allow_empty_window": {"type": "boolean"}
+          }
+        },
         "output_schema": {
           "type": "object",
           "additionalProperties": false,

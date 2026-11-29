@@ -15,8 +15,10 @@ Implemented:
   expired the old version of 1001 and added the new one plus 1003, and the
   Gold tables were re-clustered. That run also found that Auto Loader
   Bronze counted the changed source-file name as a data change, reporting 2
-  updates instead of 1. This is fixed, but the fix has not yet been run on
-  `dev`.
+  updates instead of 1. This is fixed. Run 4, on 2026-11-29, landed a file
+  with one unchanged row (1001) and one real change (1003). Bronze recorded
+  exactly 1 update, 1001 kept its original file provenance, and Silver, Gold,
+  and SCD2 each applied the single change.
 - **Increment 2, the append-only run log, write metrics, and load overview
   views.** On 2026-11-28,
   [databricks_orchestration_integration.py](../tests/databricks_orchestration_integration.py)
@@ -29,8 +31,9 @@ Implemented:
   Verified on `DB_DEV` on 2026-11-29 through Databricks Connect, and with
   strict Bundle validation. Not redeployed.
 
-Next: Gold refresh strategies (window replace, materialized views, changed
-keys), as a separate step.
+Next: further Gold refresh strategies (materialized views, changed keys).
+Window replace is implemented; see
+[gold-transformations.md](./gold-transformations.md#refresh-strategy-window-replace).
 
 ## Load groups
 
