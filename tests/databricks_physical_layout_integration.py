@@ -1,7 +1,7 @@
 """Opt-in DB_DEV live check: liquid clustering and matched key validation on Gold."""
 
-from pathlib import Path
 import uuid
+from pathlib import Path
 
 from databricks.connect import DatabricksSession
 
