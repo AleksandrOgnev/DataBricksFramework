@@ -9,7 +9,14 @@ Implemented:
   Serverless, both runs `SUCCESS` on all six tasks. Run 1 loaded a landed
   CSV through Auto Loader, Silver, and both Gold models; the independent
   orders branch ran in parallel. Run 2 had no new files and changed zero
-  rows in every table, including SCD2.
+  rows in every table, including SCD2. Run 3 (after the increment 3
+  redeploy) landed `customers_incremental_changes.csv`. Auto Loader picked
+  up only the new file, Silver and Gold applied 1 update and 1 insert, SCD2
+  expired the old version of 1001 and added the new one plus 1003, and the
+  Gold tables were re-clustered. That run also found that Auto Loader
+  Bronze counted the changed source-file name as a data change, reporting 2
+  updates instead of 1. This is fixed, but the fix has not yet been run on
+  `dev`.
 - **Increment 2, the append-only run log, write metrics, and load overview
   views.** On 2026-11-28,
   [databricks_orchestration_integration.py](../tests/databricks_orchestration_integration.py)

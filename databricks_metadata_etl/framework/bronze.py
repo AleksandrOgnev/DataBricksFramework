@@ -45,6 +45,12 @@ _PROVENANCE_COLUMNS = (
     "_ingest_timestamp",
     BATCH_SEQUENCE_COLUMN,
 )
+FILE_PROVENANCE_COLUMNS = (
+    "_ingest_source_file",
+    "_ingest_file_modification_time",
+)
+# Framework-added columns that never count as a data change in a merge.
+_CHANGE_IGNORED_COLUMNS = frozenset((*_PROVENANCE_COLUMNS, *FILE_PROVENANCE_COLUMNS))
 _SQL_IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
@@ -240,7 +246,7 @@ class DeltaMergeSink:
             data_columns = (
                 column
                 for column in dataframe.columns
-                if column.casefold() not in _PROVENANCE_COLUMNS
+                if column.casefold() not in _CHANGE_IGNORED_COLUMNS
             )
             changed = " OR ".join(
                 f"NOT (target.{_quote_identifier(column)} <=> "
@@ -327,7 +333,7 @@ class DeltaMergeSink:
             else [
                 column
                 for column in dataframe.columns
-                if column not in keys and column.casefold() not in _PROVENANCE_COLUMNS
+                if column not in keys and column.casefold() not in _CHANGE_IGNORED_COLUMNS
             ]
         )
         if data_columns:

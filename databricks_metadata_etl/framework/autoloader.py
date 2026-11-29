@@ -9,6 +9,7 @@ from typing import Any, cast
 
 from databricks_metadata_etl.framework.bronze import (
     _PROVENANCE_COLUMNS,
+    FILE_PROVENANCE_COLUMNS,
     DeltaBronzeSink,
     _quote_identifier,
     _sql_string,
@@ -27,10 +28,7 @@ from databricks_metadata_etl.metadata.errors import (
 from databricks_metadata_etl.metadata.models import PipelineDefinition
 
 logger = logging.getLogger(__name__)
-_FILE_PROVENANCE_COLUMNS = (
-    "_ingest_source_file",
-    "_ingest_file_modification_time",
-)
+_FILE_PROVENANCE_COLUMNS = FILE_PROVENANCE_COLUMNS
 _UNRESOLVED_PATH_MARKERS = ("<", ">", "${", "{{")
 RESCUED_DATA_COLUMN = "_rescued_data"
 

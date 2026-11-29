@@ -180,7 +180,9 @@ mode, a non-empty primary key, a watermark, `merge` write mode, strict schema
 evolution, and an empty transformations/quality-rules list. The framework
 rejects NULL watermarks and duplicate keys within a micro-batch. For matching
 keys, a row is updated only when its data differs and its watermark is greater
-than or equal to the existing Bronze watermark. Older arrivals therefore do
+than or equal to the existing Bronze watermark. Framework provenance, including
+the source file name and modification time, is not compared, so an unchanged
+row re-delivered in a new file keeps its original provenance. Older arrivals therefore do
 not regress the current state. Equal-watermark changed rows are allowed and
 must be governed by the source's event-order contract.
 

@@ -486,6 +486,27 @@ def test_autoloader_merge_guards_updates_with_source_watermark() -> None:
     )
 
 
+def test_autoloader_file_provenance_is_not_treated_as_a_data_change() -> None:
+    definition = _definition(path=str(FIXTURE_PATH), load_mode="incremental")
+    columns = [
+        "customer_id", "updated_at", "_ingest_run_id",
+        "_ingest_source_file", "_ingest_file_modification_time",
+    ]
+    source = FakeDataFrame(columns)
+    delta_table = FakeDeltaTable()
+
+    DeltaBronzeSink(lambda _, __: delta_table).write_guarded(
+        FakeSparkSession(source, target=FakeDataFrame(columns)), source, definition,
+        watermark_column="updated_at",
+    )
+
+    assert delta_table.merge_builder.update_condition == (
+        "(NOT (target.`customer_id` <=> source.`customer_id`) OR "
+        "NOT (target.`updated_at` <=> source.`updated_at`)) AND "
+        "(source.`updated_at` >= target.`updated_at`)"
+    )
+
+
 def test_incremental_duplicate_source_keys_fail_before_write() -> None:
     definition = _definition(path=str(FIXTURE_PATH), load_mode="incremental")
     spark = FakeSparkSession(
