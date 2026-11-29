@@ -12,6 +12,7 @@ from databricks_metadata_etl.framework.quality import (
     apply_quality_gate,
 )
 from databricks_metadata_etl.framework.schema_contract import (
+    ContractDataFrame,
     column_contracts,
     merge_keys,
     scd1_columns,
@@ -192,7 +193,7 @@ class DeltaMergeSink:
         watermark_column: str | None,
     ) -> str:
         table_name = _target_table_name(definition)
-        validate_output_schema(dataframe, definition)
+        validate_output_schema(cast(ContractDataFrame, dataframe), definition)
         keys = merge_keys(definition)
         if not keys:
             raise BronzeProcessingError(
@@ -304,7 +305,7 @@ class DeltaMergeSink:
     ) -> str:
         """Atomically upsert a complete snapshot and delete missing target keys."""
         table_name = _target_table_name(definition)
-        validate_output_schema(dataframe, definition)
+        validate_output_schema(cast(ContractDataFrame, dataframe), definition)
         keys = merge_keys(definition)
         if not keys:
             raise BronzeProcessingError("snapshot reconciliation requires configured primary keys")
@@ -474,7 +475,7 @@ class BronzeProcessor:
             isinstance(batch_sequence, bool) or not 1 <= batch_sequence <= 9223372036854775807
         ):
             raise SourceConfigurationError("batch_sequence must be a positive 64-bit integer")
-        reserved = _PROVENANCE_COLUMNS
+        reserved: tuple[str, ...] = _PROVENANCE_COLUMNS
         batch_sequence_column = definition.batch_sequence_column or BATCH_SEQUENCE_COLUMN
         if batch_sequence is not None:
             if not _SQL_IDENTIFIER.fullmatch(batch_sequence_column):

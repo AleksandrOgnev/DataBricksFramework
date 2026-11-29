@@ -97,8 +97,7 @@ connection path.
 Generation fails when:
 
 - a pipeline is unknown or disabled, or cannot run unattended. Ordered-batch
-  Bronze needs caller-supplied batches; use Auto Loader. Silver
-  change-detection strategies with quality rules are not supported yet.
+  Bronze needs caller-supplied batches; use Auto Loader.
 - two group members write the same table (one writer per table);
 - the graph has a cycle;
 - a pipeline belongs to more than one group;

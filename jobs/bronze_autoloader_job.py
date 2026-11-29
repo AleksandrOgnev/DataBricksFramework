@@ -77,7 +77,7 @@ def main() -> None:
     from pyspark.sql import SparkSession
 
     result = run(
-        SparkSession.builder.getOrCreate(),
+        cast(SparkSessionLike, SparkSession.builder.getOrCreate()),
         schema_path=Path(args.schema_path),
         definition_path=Path(args.definition_path),
         source_path=args.source_path,

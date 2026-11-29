@@ -100,7 +100,6 @@ def runnable_issue(definition: PipelineDefinition) -> str | None:
     """Explain why a definition cannot run unattended in a load group."""
     if not definition.enabled:
         return "is disabled"
-    rules = bool(definition.document["quality_rules"])
     if definition.target_layer == "bronze":
         if definition.ingestion_mode == "autoloader" or definition.load_mode == "full":
             return None
@@ -108,10 +107,6 @@ def runnable_issue(definition: PipelineDefinition) -> str | None:
             "is an ordered-batch Bronze load that needs caller-supplied batches; "
             "use Auto Loader ingestion in load groups"
         )
-    if definition.target_layer == "silver":
-        load = definition.document["load"]
-        if rules and isinstance(load, Mapping) and load.get("change_detection") is not None:
-            return "uses a Silver change-detection strategy that does not run quality rules yet"
     return None
 
 

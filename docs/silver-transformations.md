@@ -16,9 +16,11 @@ and `write_mode: merge`. Watermark requires an incremental load, a
 `load.watermark` block, a Delta source, a Silver target, `write_mode: merge`,
 and no `delete_policy`.
 Source paths and format options, target partition configuration, additive
-schema evolution, and dependencies are rejected. Quality rules run only on the
-`load.mode: full` pinned-snapshot path (see [data-quality.md](./data-quality.md));
-the change-detection strategies still reject them. Only strict
+schema evolution, and dependencies are rejected. Quality rules run on the
+`load.mode: full` pinned-snapshot path and on every incremental change-detection
+strategy, before the target write and before the checkpoint advances (see
+[data-quality.md](./data-quality.md)). A failed rule leaves the checkpoint where it
+was, so the next run retries the same range. Only strict
 schema is supported: for existing tables, column names and data types must
 match.
 
@@ -112,7 +114,8 @@ must propagate.
 
 `strategy: batch_sequence` requires an incremental load with a primary key, a
 Delta source, a Silver target, `write_mode: merge`, and no `load.watermark`,
-`delete_policy`, quality rules, or dependencies. The Bronze job opts in with
+`delete_policy`, or dependencies. Quality rules run on the merged upserts before
+the write, and the checkpoint advances only after the write succeeds. The Bronze job opts in with
 `--write-batch-sequence`, which adds a `BIGINT` sequence column to the Bronze
 table. Tables without the flag are unchanged.
 

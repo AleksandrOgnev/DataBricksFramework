@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from datetime import datetime
-from typing import Protocol
+from typing import Protocol, cast
 
 from databricks_metadata_etl.framework.bronze import (
     DeltaMergeSink,
@@ -15,6 +15,7 @@ from databricks_metadata_etl.framework.bronze import (
 )
 from databricks_metadata_etl.framework.schema_contract import (
     ColumnContract,
+    ContractDataFrame,
     column_contracts,
     validate_output_schema,
     validate_target_schema,
@@ -66,22 +67,22 @@ class Scd2MergeSink:
                 _initial_expression(column, business_keys, effective_at, history)
                 for column in contracts
             ))
-            validate_target_schema(initial, definition)
+            validate_target_schema(cast(ContractDataFrame, initial), definition)
             create_target_table(initial, target, definition)
             return "created"
 
         ensure_clustering(spark, target, definition)
-        validate_target_schema(spark.table(target), definition)
+        validate_target_schema(cast(ContractDataFrame, spark.table(target)), definition)
         self._key_validator._validate_merge_keys(
             spark.table(target), definition.primary_key, "target"
         )
         dataframe.createOrReplaceTempView(_SOURCE_VIEW)
         duplicates = spark.sql(
             f"""SELECT 1 AS duplicate_key FROM (
-                  SELECT {', '.join(_q(k) for k in business_keys)}
+                  SELECT {', '.join(_q(str(k)) for k in business_keys)}
                   FROM {_q(target, qualified=True)}
-                  WHERE {_q(history['current_flag_column'])} = true
-                  GROUP BY {', '.join(_q(k) for k in business_keys)}
+                  WHERE {_q(str(history['current_flag_column']))} = true
+                  GROUP BY {', '.join(_q(str(k)) for k in business_keys)}
                   HAVING count(*) > 1
                 ) duplicates LIMIT 1"""
         ).limit(1).count()

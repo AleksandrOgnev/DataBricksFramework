@@ -869,3 +869,69 @@ def test_cdf_delete_policy_fail_leaves_version_range_pending():
             spark, definition(change, cdf=True), cdf_state=store
         )
     assert store.state.status == "pending"
+
+
+def test_failed_quality_gate_blocks_cdf_write_and_keeps_checkpoint_pending(monkeypatch):
+    from databricks_metadata_etl.framework.silver_state import CdfState
+    from databricks_metadata_etl.metadata import DataQualityError
+
+    def failing_gate(self, spark, dataframe, definition, run_id, *, allow_quarantine=True):
+        raise DataQualityError(("customer_name_not_null",))
+
+    monkeypatch.setattr(SilverProcessor, "_gate", failing_gate)
+    target = FakeDataFrame(
+        {
+            "customer_id": "string",
+            "customer_name": "string",
+            "updated_at": "int",
+            "_ingest_pipeline_id": "string",
+            "_ingest_source_id": "string",
+            "_ingest_run_id": "string",
+            "_ingest_timestamp": "timestamp",
+        }
+    )
+    spark = FakeCdfSpark(
+        source(),
+        changes=cdf_source(events=["insert"]),
+        target=target,
+        version=8,
+    )
+    store = FakeCdfStore(CdfState("completed", 7, None, None, None))
+    sink = FakeSink()
+
+    with pytest.raises(DataQualityError):
+        SilverProcessor(sink).process(spark, definition(cdf=True), cdf_state=store)
+    assert sink.dataframe is None
+    assert store.state.status == "pending"
+
+
+def test_full_snapshot_propagate_gates_without_quarantine(monkeypatch):
+    from databricks_metadata_etl.framework.quality import QualityOutcome
+
+    calls = []
+
+    def recording_gate(self, spark, dataframe, definition, run_id, *, allow_quarantine=True):
+        calls.append(allow_quarantine)
+        return QualityOutcome(dataframe=dataframe, results=(), quarantined_rows=0)
+
+    monkeypatch.setattr(SilverProcessor, "_gate", recording_gate)
+    target = FakeDataFrame(
+        {
+            "customer_id": "string",
+            "customer_name": "string",
+            "updated_at": "int",
+            "_ingest_pipeline_id": "string",
+            "_ingest_source_id": "string",
+            "_ingest_run_id": "string",
+            "_ingest_timestamp": "timestamp",
+        }
+    )
+    sink = FakeSink()
+
+    result = SilverProcessor(sink).process(
+        FakeSpark(source(), target=target), full_snapshot_definition(), run_id="run-1"
+    )
+
+    assert calls == [False]
+    assert result.action == "reconciled"
+    assert result.quality == ()

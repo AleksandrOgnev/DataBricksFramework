@@ -257,7 +257,7 @@ class MetadataValidator:
             pipeline = _mapping(document["pipeline"])
             if pipeline is None:
                 continue
-            for dependency in pipeline["dependencies"]:
+            for dependency in cast(Sequence[object], pipeline["dependencies"]):
                 if dependency not in by_id and dependency not in duplicate_ids:
                     issues.append(
                         ValidationIssue(
@@ -506,7 +506,7 @@ class MetadataValidator:
                 )
             )
 
-        primary_key = load["primary_key"]
+        primary_key = cast(Sequence[str], load["primary_key"])
         if target["write_mode"] == "merge" and not primary_key:
             issues.append(
                 ValidationIssue(
@@ -555,7 +555,7 @@ class MetadataValidator:
         target_layer = target["layer"]
         output_schema = _mapping(target.get("output_schema"))
         if output_schema is not None:
-            columns = output_schema["columns"]
+            columns = cast(Sequence[Mapping[str, object]], output_schema["columns"])
             names = [str(column["name"]) for column in columns]
             if len({name.casefold() for name in names}) != len(names):
                 issues.append(
@@ -621,17 +621,15 @@ class MetadataValidator:
                     )
                 )
             else:
-                columns = {
-                    str(column["name"]): column
-                    for column in output_schema["columns"]
-                }
+                output_columns = cast(Sequence[Mapping[str, object]], output_schema["columns"])
+                columns_by_name = {str(column["name"]): column for column in output_columns}
                 system_names = {
                     str(history["effective_from_column"]),
                     str(history["effective_to_column"]),
                     str(history["current_flag_column"]),
                     str(history["surrogate_key_column"]),
                 }
-                missing_system = system_names - set(columns)
+                missing_system = system_names - set(columns_by_name)
                 if missing_system:
                     issues.append(
                         ValidationIssue(
@@ -641,7 +639,7 @@ class MetadataValidator:
                         )
                     )
                 else:
-                    surrogate = columns[str(history["surrogate_key_column"])]
+                    surrogate = columns_by_name[str(history["surrogate_key_column"])]
                     if surrogate.get("role") != "primary_key" or surrogate.get("source", True):
                         issues.append(
                             ValidationIssue(
@@ -655,7 +653,7 @@ class MetadataValidator:
                         "effective_to_column",
                         "current_flag_column",
                     ):
-                        column = columns[str(history[field])]
+                        column = columns_by_name[str(history[field])]
                         if column.get("role") != "operational" or column.get("source", True):
                             issues.append(
                                 ValidationIssue(
@@ -681,7 +679,8 @@ class MetadataValidator:
                         )
                     )
 
-        for index, transformation in enumerate(document["transformations"]):
+        transformations = cast(Sequence[object], document["transformations"])
+        for index, transformation in enumerate(transformations):
             operation = _mapping(transformation)
             if operation is None:
                 continue
@@ -720,7 +719,8 @@ class MetadataValidator:
                     )
                 )
 
-        for index, rule in enumerate(document["quality_rules"]):
+        quality_rules = cast(Sequence[object], document["quality_rules"])
+        for index, rule in enumerate(quality_rules):
             quality_rule = _mapping(rule)
             if quality_rule is not None and quality_rule["stage"] != target_layer:
                 issues.append(

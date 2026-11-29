@@ -81,6 +81,14 @@ class SilverDataFrame(DataFrameLike, Protocol):
     def collect(self) -> list[RowLike]: ...
 
 
+@dataclass(frozen=True)
+class _GatedWrite:
+    """Rows approved by the quality gate and the rule results to record."""
+
+    dataframe: SilverDataFrame
+    results: tuple[QualityRuleResult, ...]
+
+
 class SilverSparkSession(SparkSessionLike, Protocol):
     def sql(self, sqlQuery: str, args: dict[str, object] | None = None) -> SilverDataFrame: ...
 
@@ -233,11 +241,11 @@ class SilverProcessor:
             if strategy == "delta_cdf":
                 if cdf_state is None:
                     raise SilverProcessingError("delta_cdf requires a configured progress table")
-                return self._process_cdf(spark, definition, change_detection, cdf_state)
+                return self._process_cdf(spark, definition, change_detection, cdf_state, run_id)
             if strategy == "watermark":
                 if watermark_state is None:
                     raise SilverProcessingError("watermark requires a configured progress table")
-                return self._process_watermark(spark, definition, watermark_state)
+                return self._process_watermark(spark, definition, watermark_state, run_id)
             if strategy == "batch_sequence":
                 if watermark_state is None:
                     raise SilverProcessingError("batch_sequence requires a configured progress table")
@@ -246,11 +254,12 @@ class SilverProcessor:
                     definition,
                     watermark_state,
                     str(change_detection.get("sequence_column", _BATCH_SEQUENCE_COLUMN)),
+                    run_id,
                 )
             if strategy == "hash":
-                return self._process_hash(spark, definition, change_detection)
+                return self._process_hash(spark, definition, change_detection, run_id)
             if strategy == "full_snapshot":
-                return self._process_full_snapshot(spark, definition, change_detection)
+                return self._process_full_snapshot(spark, definition, change_detection, run_id)
             raise SilverProcessingError(
                 "Silver supports only incremental delta_cdf, watermark, batch_sequence, hash, "
                 "or full_snapshot change detection"
@@ -317,12 +326,29 @@ class SilverProcessor:
             definition.pipeline_id, source_name, version, target, action, outcome.results
         )
 
+    def _gate(
+        self,
+        spark: SilverSparkSession,
+        dataframe: SilverDataFrame,
+        definition: PipelineDefinition,
+        run_id: str | None,
+        *,
+        allow_quarantine: bool = True,
+    ) -> _GatedWrite:
+        """Run quality rules on the rows about to be written, before any write or checkpoint."""
+        outcome = apply_quality_gate(
+            self._quality, cast(Any, spark), cast(Any, dataframe), definition, run_id,
+            allow_quarantine=allow_quarantine,
+        )
+        return _GatedWrite(cast(SilverDataFrame, outcome.dataframe), outcome.results)
+
     def _process_cdf(
         self,
         spark: SilverSparkSession,
         definition: PipelineDefinition,
         config: Mapping[str, object],
         state_store: CdfProgressStore,
+        run_id: str | None = None,
     ) -> SilverResult:
         if (
             not definition.enabled or definition.source_type != "delta"
@@ -332,8 +358,8 @@ class SilverProcessor:
             raise SilverProcessingError(
                 "CDF Silver requires an enabled incremental Delta-to-Silver merge"
             )
-        if definition.dependencies or definition.document["quality_rules"]:
-            raise SilverProcessingError("Silver does not execute dependencies or quality rules")
+        if definition.dependencies:
+            raise SilverProcessingError("Silver does not execute dependencies")
 
         source = definition.document["source"]
         target_options = definition.document["target"]
@@ -402,12 +428,14 @@ class SilverProcessor:
             transformed = _apply(dataframe, operations)
             _require_columns(transformed, definition.primary_key)
             self._validate_target_schema(spark, target, transformed)
-            action = self._sink.write(spark, transformed, definition)
+            outcome = self._gate(spark, transformed, definition, run_id)
+            action = self._sink.write(spark, outcome.dataframe, definition)
             state_store.complete(version)
             if state_store.read() != CdfState("completed", version, None, None, None):
                 raise SilverProcessingError("CDF bootstrap completion was not recorded")
             return SilverResult(
-                definition.pipeline_id, source_name, version, target, f"bootstrapped_{action}"
+                definition.pipeline_id, source_name, version, target,
+                f"bootstrapped_{action}", outcome.results,
             )
 
         if state.status == "completed":
@@ -428,6 +456,8 @@ class SilverProcessor:
                 state.last_processed_version, start_version, end_version
             )
             state = state_store.read()
+        if state is None:
+            raise SilverProcessingError("CDF checkpoint was not recorded")
         if (
             state.status != "pending" or state.pending_kind != "changes"
             or state.last_processed_version is None
@@ -487,11 +517,14 @@ class SilverProcessor:
         )
         upsert_count = upserts.limit(1).count()
         actions: list[str] = []
+        quality: tuple[QualityRuleResult, ...] = ()
         if upsert_count:
             transformed = _apply(upserts, operations)
             _require_columns(transformed, definition.primary_key)
             self._validate_target_schema(spark, target, transformed)
-            actions.append(self._sink.write(spark, transformed, definition))
+            outcome = self._gate(spark, transformed, definition, run_id)
+            quality = outcome.results
+            actions.append(self._sink.write(spark, outcome.dataframe, definition))
         if delete_count and delete_policy == "propagate":
             actions.append(self._sink.delete_by_keys(spark, delete_keys, definition))
 
@@ -499,7 +532,7 @@ class SilverProcessor:
         self._verify_completed_state(state_store, end_version)
         return SilverResult(
             definition.pipeline_id, source_name, end_version, target,
-            "+".join(actions) if actions else "no_changes",
+            "+".join(actions) if actions else "no_changes", quality,
         )
 
     def _process_watermark(
@@ -507,6 +540,7 @@ class SilverProcessor:
         spark: SilverSparkSession,
         definition: PipelineDefinition,
         state_store: WatermarkProgressStore,
+        run_id: str | None = None,
     ) -> SilverResult:
         if (
             not definition.enabled or definition.source_type != "delta"
@@ -516,8 +550,8 @@ class SilverProcessor:
             raise SilverProcessingError(
                 "watermark Silver requires an enabled incremental Delta-to-Silver merge"
             )
-        if definition.dependencies or definition.document["quality_rules"]:
-            raise SilverProcessingError("Silver does not execute dependencies or quality rules")
+        if definition.dependencies:
+            raise SilverProcessingError("Silver does not execute dependencies")
 
         source = definition.document["source"]
         target_options = definition.document["target"]
@@ -580,20 +614,23 @@ class SilverProcessor:
             )
 
         where = f" WHERE {quoted_column} > :lower" if lower is not None else ""
-        args = {"lower": lower} if lower is not None else None
+        args: dict[str, object] | None = (
+            {"lower": lower} if lower is not None else None
+        )
         stats = spark.sql(
             f"""SELECT count(*) AS rows_read, max({quoted_column}) AS high_watermark
                 FROM {quoted_source} VERSION AS OF {latest_version}{where}""",
             args,
         ).collect()[0]
+        quality: tuple[QualityRuleResult, ...] = ()
         if stats["rows_read"] == 0:
             new_watermark = previous
             action = "no_changes"
         else:
-            high = stats["high_watermark"]
+            high = cast("datetime | int | None", stats["high_watermark"])
             if high is None:
                 raise SilverProcessingError("watermark column produced no maximum value")
-            new_watermark = high if previous is None or high > previous else previous
+            new_watermark = high if _watermark_advances(high, previous) else previous
             dataframe = spark.sql(
                 f"SELECT * FROM {quoted_source} VERSION AS OF {latest_version}{where}",
                 args,
@@ -601,13 +638,17 @@ class SilverProcessor:
             transformed = _apply(dataframe, operations)
             _require_columns(transformed, definition.primary_key)
             self._validate_target_schema(spark, target, transformed)
-            action = self._sink.write(spark, transformed, definition)
+            outcome = self._gate(spark, transformed, definition, run_id)
+            quality = outcome.results
+            action = self._sink.write(spark, outcome.dataframe, definition)
 
         state_store.complete(new_watermark, latest_version)
         if state_store.read() != WatermarkState(watermark_type, new_watermark, latest_version):
             raise SilverProcessingError("watermark completion was not recorded")
         logger.info("Completed watermark Silver pipeline %s on source version %s", definition.pipeline_id, latest_version)
-        return SilverResult(definition.pipeline_id, source_name, latest_version, target, action)
+        return SilverResult(
+            definition.pipeline_id, source_name, latest_version, target, action, quality
+        )
 
     def _process_batch_sequence(
         self,
@@ -615,6 +656,7 @@ class SilverProcessor:
         definition: PipelineDefinition,
         state_store: WatermarkProgressStore,
         sequence_column: str,
+        run_id: str | None = None,
     ) -> SilverResult:
         """Merge Bronze rows whose batch sequence is above the checkpoint.
 
@@ -629,8 +671,8 @@ class SilverProcessor:
             raise SilverProcessingError(
                 "batch_sequence Silver requires an enabled incremental Delta-to-Silver merge"
             )
-        if definition.dependencies or definition.document["quality_rules"]:
-            raise SilverProcessingError("Silver does not execute dependencies or quality rules")
+        if definition.dependencies:
+            raise SilverProcessingError("Silver does not execute dependencies")
 
         source = definition.document["source"]
         target_options = definition.document["target"]
@@ -693,9 +735,11 @@ class SilverProcessor:
             raise SilverProcessingError("batch sequence column contains NULL values")
 
         where = f" WHERE {quoted_sequence} > :lower" if previous is not None else ""
-        args = {"lower": previous} if previous is not None else None
+        args: dict[str, object] | None = (
+            {"lower": previous} if previous is not None else None
+        )
         sequences = [
-            row[sequence_column]
+            cast(int, row[sequence_column])
             for row in spark.sql(
                 f"""SELECT DISTINCT {quoted_sequence} AS {_quote_identifier(sequence_column)}
                     FROM {quoted_source} VERSION AS OF {latest_version}{where}
@@ -703,6 +747,7 @@ class SilverProcessor:
                 args,
             ).collect()
         ]
+        quality: tuple[QualityRuleResult, ...] = ()
         if not sequences:
             new_sequence = previous
             action = "no_changes"
@@ -720,7 +765,9 @@ class SilverProcessor:
             transformed = _apply(dedupe, operations)
             _require_columns(transformed, definition.primary_key)
             self._validate_target_schema(spark, target, transformed)
-            action = self._sink.write(spark, transformed, definition)
+            outcome = self._gate(spark, transformed, definition, run_id)
+            quality = outcome.results
+            action = self._sink.write(spark, outcome.dataframe, definition)
 
         state_store.complete(new_sequence, latest_version)
         if state_store.read() != WatermarkState("integer", new_sequence, latest_version):
@@ -729,13 +776,16 @@ class SilverProcessor:
             "Completed batch_sequence Silver pipeline %s through sequence %s on source version %s",
             definition.pipeline_id, new_sequence, latest_version,
         )
-        return SilverResult(definition.pipeline_id, source_name, latest_version, target, action)
+        return SilverResult(
+            definition.pipeline_id, source_name, latest_version, target, action, quality
+        )
 
     def _process_hash(
         self,
         spark: SilverSparkSession,
         definition: PipelineDefinition,
         config: Mapping[str, object],
+        run_id: str | None = None,
     ) -> SilverResult:
         """Merge source rows whose business-column hash differs from the target.
 
@@ -750,8 +800,8 @@ class SilverProcessor:
             raise SilverProcessingError(
                 "hash Silver requires an enabled incremental Delta-to-Silver merge"
             )
-        if definition.dependencies or definition.document["quality_rules"]:
-            raise SilverProcessingError("Silver does not execute dependencies or quality rules")
+        if definition.dependencies:
+            raise SilverProcessingError("Silver does not execute dependencies")
         delete_policy = config.get("delete_policy")
         if delete_policy not in {"propagate", "ignore", "fail"}:
             raise SilverProcessingError("hash delete_policy must be propagate, ignore, or fail")
@@ -794,9 +844,12 @@ class SilverProcessor:
         )
 
         if not spark.catalog.tableExists(target):
-            action = self._sink.write(spark, hashed, definition)
+            outcome = self._gate(spark, hashed, definition, run_id)
+            action = self._sink.write(spark, outcome.dataframe, definition)
             logger.info("Created hash Silver pipeline %s target on source version %s", definition.pipeline_id, version)
-            return SilverResult(definition.pipeline_id, source_name, version, target, action)
+            return SilverResult(
+                definition.pipeline_id, source_name, version, target, action, outcome.results
+            )
 
         self._validate_target_schema(spark, target, hashed)
         target_hashes = spark.table(target).selectExpr(
@@ -826,18 +879,25 @@ class SilverProcessor:
             raise SilverProcessingError(
                 "hash change detection found deleted keys and the configured policy is fail"
             )
+        # Gate the upserts before any write, so a failed rule leaves the target untouched.
+        quality: tuple[QualityRuleResult, ...] = ()
+        approved: SilverDataFrame | None = None
+        if upserts.limit(1).count():
+            outcome = self._gate(spark, upserts, definition, run_id)
+            quality = outcome.results
+            approved = outcome.dataframe
         actions: list[str] = []
         if delete_count and delete_policy == "propagate":
             actions.append(self._sink.delete_by_keys(spark, deletes, definition))
-        if upserts.limit(1).count():
-            actions.append(self._sink.write(spark, upserts, definition))
+        if approved is not None:
+            actions.append(self._sink.write(spark, approved, definition))
 
         logger.info(
             "Completed hash Silver pipeline %s on source version %s", definition.pipeline_id, version
         )
         return SilverResult(
             definition.pipeline_id, source_name, version, target,
-            "+".join(actions) if actions else "no_changes",
+            "+".join(actions) if actions else "no_changes", quality,
         )
 
     def _process_full_snapshot(
@@ -845,6 +905,7 @@ class SilverProcessor:
         spark: SilverSparkSession,
         definition: PipelineDefinition,
         config: Mapping[str, object],
+        run_id: str | None = None,
     ) -> SilverResult:
         """Reconcile a target from one complete, version-pinned Delta snapshot."""
         if (
@@ -855,8 +916,8 @@ class SilverProcessor:
             raise SilverProcessingError(
                 "full_snapshot Silver requires an enabled incremental Delta-to-Silver merge"
             )
-        if definition.dependencies or definition.document["quality_rules"]:
-            raise SilverProcessingError("Silver does not execute dependencies or quality rules")
+        if definition.dependencies:
+            raise SilverProcessingError("Silver does not execute dependencies")
         delete_policy = config.get("delete_policy")
         if delete_policy not in {"propagate", "ignore", "fail"}:
             raise SilverProcessingError(
@@ -896,9 +957,13 @@ class SilverProcessor:
         self._validate_target_schema(spark, target, transformed)
 
         if not spark.catalog.tableExists(target):
-            action = self._sink.write(spark, transformed, definition)
+            outcome = self._gate(spark, transformed, definition, run_id)
+            action = self._sink.write(spark, outcome.dataframe, definition)
         elif delete_policy == "propagate":
-            action = self._sink.reconcile(spark, transformed, definition)
+            # reconcile derives deletes from the frame it receives, so quarantined rows
+            # must not be removed from the target as if they were absent from the source.
+            outcome = self._gate(spark, transformed, definition, run_id, allow_quarantine=False)
+            action = self._sink.reconcile(spark, outcome.dataframe, definition)
         else:
             if delete_policy == "fail":
                 transformed.createOrReplaceTempView(_FULL_SNAPSHOT_SOURCE_VIEW)
@@ -919,13 +984,16 @@ class SilverProcessor:
                         "full_snapshot change detection found deleted keys and the "
                         "configured policy is fail"
                     )
-            action = self._sink.write(spark, transformed, definition)
+            outcome = self._gate(spark, transformed, definition, run_id)
+            action = self._sink.write(spark, outcome.dataframe, definition)
 
         logger.info(
             "Completed full_snapshot Silver pipeline %s on source version %s",
             definition.pipeline_id, version,
         )
-        return SilverResult(definition.pipeline_id, source_name, version, target, action)
+        return SilverResult(
+            definition.pipeline_id, source_name, version, target, action, outcome.results
+        )
 
     @staticmethod
     def _verify_completed_state(
@@ -967,3 +1035,16 @@ def _watermark_lower_bound(last: datetime | int | None, lookback: int) -> dateti
     if isinstance(last, datetime):
         return last - timedelta(minutes=lookback)
     return last - lookback
+
+
+def _watermark_advances(
+    candidate: datetime | int, previous: datetime | int | None
+) -> bool:
+    """Return True when candidate moves the checkpoint forward; types must match the checkpoint."""
+    if previous is None:
+        return True
+    if isinstance(candidate, datetime) and isinstance(previous, datetime):
+        return candidate > previous
+    if isinstance(candidate, int) and isinstance(previous, int):
+        return candidate > previous
+    raise SilverProcessingError("watermark checkpoint type does not match the source column")

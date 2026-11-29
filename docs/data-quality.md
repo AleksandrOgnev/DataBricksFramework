@@ -90,8 +90,11 @@ duplicating them. A retry with a *new* run ID adds new rows.
 
 Quarantine is rejected for writes that delete or expire target rows missing
 from the input, because quarantined keys would be treated as deletions. This
-covers Gold SCD2 with `delete_policy` `expire` or `fail`. SCD2 with `ignore`
-and keyed merges are allowed.
+covers Gold SCD2 with `delete_policy` `expire` or `fail`, and Silver
+`full_snapshot` with `delete_policy: propagate` on an existing target. SCD2 with
+`ignore`, keyed merges, and Silver `delta_cdf` and `hash` propagation are
+allowed, because their deletes come from the change feed or an anti-join against
+the source rather than from the gated rows.
 
 Quarantined rows can contain sensitive source data. The quarantine table
 inherits the target schema's Unity Catalog permissions: grant access and set

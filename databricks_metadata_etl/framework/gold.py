@@ -15,9 +15,15 @@ from databricks_metadata_etl.framework.quality import (
     QualityRuleResult,
     apply_quality_gate,
 )
-from databricks_metadata_etl.framework.scd2 import Scd2MergeSink
-from databricks_metadata_etl.framework.schema_contract import validate_output_schema
-from databricks_metadata_etl.framework.types import DataFrameLike
+from databricks_metadata_etl.framework.scd2 import (
+    Scd2MergeSink,
+    Scd2SparkSession,
+)
+from databricks_metadata_etl.framework.schema_contract import (
+    ContractDataFrame,
+    validate_output_schema,
+)
+from databricks_metadata_etl.framework.types import DataFrameLike, SparkSessionLike
 from databricks_metadata_etl.framework.window_refresh import (
     WINDOW_START_ARGUMENT,
     WindowReplaceSink,
@@ -34,6 +40,9 @@ _LEADING_COMMENT = re.compile(
 
 
 class GoldDataFrame(DataFrameLike, Protocol):
+    @property
+    def schema(self) -> Any: ...
+
     def createOrReplaceTempView(self, name: str) -> None: ...
 
 
@@ -191,7 +200,7 @@ class GoldProcessor:
 
         model = self._sql_models.load(code_ref)
         dataframe = spark.sql(model, bound_arguments)
-        validate_output_schema(dataframe, definition)
+        validate_output_schema(cast(ContractDataFrame, dataframe), definition)
         target = (
             f"{definition.target_catalog}.{definition.target_schema}."
             f"{definition.target_table}"
@@ -218,14 +227,17 @@ class GoldProcessor:
         dataframe = cast(GoldDataFrame, outcome.dataframe)
         if history is not None:
             action = self._scd2_sink.write(
-                spark, dataframe, definition, cast(str, effective_at)
+                cast(Scd2SparkSession, spark),
+                dataframe,
+                definition,
+                cast(str, effective_at),
             )
         elif window is not None:
             self._validate_target_schema(spark, target, dataframe)
             action = self._window_sink.write(spark, dataframe, definition, window)
         else:
             self._validate_target_schema(spark, target, dataframe)
-            action = self._sink.write(spark, dataframe, definition)
+            action = self._sink.write(cast(SparkSessionLike, spark), dataframe, definition)
         return GoldResult(definition.pipeline_id, code_ref, target, action, outcome.results)
 
     @staticmethod

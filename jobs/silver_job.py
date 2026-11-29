@@ -5,8 +5,9 @@ from pathlib import Path
 from typing import cast
 
 from databricks_metadata_etl.framework.quality import DeltaQualityResultSink, QualityEngine
-from databricks_metadata_etl.framework.silver import SilverProcessor
+from databricks_metadata_etl.framework.silver import SilverProcessor, SilverSparkSession
 from databricks_metadata_etl.framework.silver_state import (
+    CdfSparkSession,
     DeltaCdfProgressStore,
     DeltaWatermarkProgressStore,
 )
@@ -55,24 +56,31 @@ def main() -> None:
     load = cast(dict[str, object], document["load"])
     change = cast(dict[str, object] | None, load.get("change_detection"))
     strategy = change.get("strategy") if change is not None else None
-    cdf_state = DeltaCdfProgressStore(spark, **stream) if strategy == "delta_cdf" else None
+    cdf_state = (
+        DeltaCdfProgressStore(cast(CdfSparkSession, spark), **stream)
+        if strategy == "delta_cdf"
+        else None
+    )
     watermark = cast(dict[str, object] | None, load.get("watermark"))
     watermark_state = (
         DeltaWatermarkProgressStore(
-            spark, **stream, watermark_type=cast(str, watermark["type"])
+            cast(CdfSparkSession, spark), **stream, watermark_type=cast(str, watermark["type"])
         )
         if strategy == "watermark" and watermark is not None
         else None
     )
     if strategy == "batch_sequence":
-        watermark_state = DeltaWatermarkProgressStore(spark, **stream, watermark_type="integer")
+        watermark_state = DeltaWatermarkProgressStore(
+            cast(CdfSparkSession, spark), **stream, watermark_type="integer"
+        )
     quality = (
         QualityEngine(DeltaQualityResultSink(args.quality_results_table))
         if args.quality_results_table
         else None
     )
     result = SilverProcessor(quality=quality).process(
-        spark, definition, cdf_state=cdf_state, watermark_state=watermark_state,
+        cast(SilverSparkSession, spark), definition,
+        cdf_state=cdf_state, watermark_state=watermark_state,
         run_id=args.run_id,
     )
     print(
