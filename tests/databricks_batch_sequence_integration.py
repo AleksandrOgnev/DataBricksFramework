@@ -8,6 +8,10 @@ from typing import cast
 from databricks.connect import DatabricksSession
 
 from databricks_metadata_etl.framework.bronze import BATCH_SEQUENCE_COLUMN, BronzeProcessor
+from databricks_metadata_etl.framework.quality import (
+    DeltaQualityResultSink,
+    QualityEngine,
+)
 from databricks_metadata_etl.framework.sources import SourceConnectorFactory
 from databricks_metadata_etl.metadata import MetadataManager
 from jobs.bronze_job import load_definition as load_bronze_definition
@@ -87,7 +91,10 @@ def run_silver_job(tables: dict[str, str], definition_path: str) -> None:
 def run_check(spark, sequence_column: str, silver_definition_path: str) -> None:
     """Run bootstrap, incremental, and rerun for one Bronze/Silver sequence column name."""
     token = uuid.uuid4().hex
-    names = {key: f"batch_sequence_{token}_{key}" for key in ("bronze", "silver", "state")}
+    names = {
+        key: f"batch_sequence_{token}_{key}"
+        for key in ("bronze", "silver", "state", "quality")
+    }
     tables = {key: f"{CATALOG}.{SCHEMA}.{name}" for key, name in names.items()}
     for table in tables.values():
         if spark.catalog.tableExists(table):
@@ -107,7 +114,8 @@ def run_check(spark, sequence_column: str, silver_definition_path: str) -> None:
 
         def write_bronze(sequence: int, rows: list[tuple]) -> None:
             processor = BronzeProcessor(
-                connector_factory=SourceConnectorFactory({"csv": MemoryConnector(rows)})
+                connector_factory=SourceConnectorFactory({"csv": MemoryConnector(rows)}),
+                quality=QualityEngine(DeltaQualityResultSink(tables["quality"])),
             )
             processor.process(
                 spark, bronze_definition, f"batch-{sequence}", batch_sequence=sequence
