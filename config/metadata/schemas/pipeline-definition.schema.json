@@ -206,6 +206,21 @@
             "minLength": 1
           }
         },
+        "cluster_by": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "uniqueItems": true,
+          "description": "Liquid clustering columns. Mutually exclusive with partition_by.",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+          }
+        },
+        "key_validation": {
+          "enum": ["full", "matched"],
+          "description": "full: reject NULL or duplicate keys anywhere in the existing target. matched: reject duplicates only among target rows matching incoming keys."
+        },
         "output_schema": {
           "type": "object",
           "additionalProperties": false,

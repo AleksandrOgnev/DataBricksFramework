@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Protocol
+from typing import Any, Protocol
 
 
 class DataFrameWriterLike(Protocol):
@@ -11,6 +11,8 @@ class DataFrameWriterLike(Protocol):
     def format(self, source: str) -> DataFrameWriterLike: ...
 
     def mode(self, save_mode: str) -> DataFrameWriterLike: ...
+
+    def clusterBy(self, *cols: str) -> DataFrameWriterLike: ...
 
     def saveAsTable(self, name: str) -> None: ...
 
@@ -37,6 +39,8 @@ class DataFrameLike(Protocol):
     def filter(self, condition: str) -> DataFrameLike: ...
 
     def groupBy(self, *cols: str) -> GroupedDataLike: ...
+
+    def join(self, other: Any, on: Any = None, how: Any = None) -> DataFrameLike: ...
 
     def limit(self, num: int) -> DataFrameLike: ...
 

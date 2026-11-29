@@ -10,6 +10,8 @@ from databricks_metadata_etl.framework.bronze import (
     DeltaMergeSink,
     _quote_identifier,
     _target_table_name,
+    create_target_table,
+    ensure_clustering,
 )
 from databricks_metadata_etl.framework.schema_contract import (
     ColumnContract,
@@ -65,9 +67,10 @@ class Scd2MergeSink:
                 for column in contracts
             ))
             validate_target_schema(initial, definition)
-            initial.write.format("delta").mode("error").saveAsTable(target)
+            create_target_table(initial, target, definition)
             return "created"
 
+        ensure_clustering(spark, target, definition)
         validate_target_schema(spark.table(target), definition)
         self._key_validator._validate_merge_keys(
             spark.table(target), definition.primary_key, "target"

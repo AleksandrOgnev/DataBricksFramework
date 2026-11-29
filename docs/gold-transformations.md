@@ -138,6 +138,78 @@ that the initial SCD2 table creation failed the contract: Spark marks the
 generated `true` current flag as non-nullable. Generated columns declared
 nullable are now wrapped so that their nullability matches the contract.
 
+## Heavy models: physical tuning
+
+These settings apply to any Delta target, but they matter most for large
+Gold tables. They do not change query results.
+
+### Liquid clustering
+
+```json
+"target": { "cluster_by": ["order_id"], "partition_by": [] }
+```
+
+- **Choosing columns:** 1 to 4 columns, usually the merge key plus the most
+  common join or filter column.
+- **Validation:** `cluster_by` cannot be combined with `partition_by`, and
+  when `output_schema` is declared the columns must be in it.
+- **New tables** are created with `clusterBy`.
+- **Existing tables:** if a table's clustering keys differ from metadata, the
+  framework runs `ALTER TABLE ... CLUSTER BY` before the write and logs the
+  change. This changes table metadata only; existing files are reclustered
+  by later `OPTIMIZE` runs, which predictive optimization can schedule.
+  Clustering that metadata does not declare is left unchanged, and a
+  partitioned table fails instead of being converted.
+- **Why it helps:** clustering on the merge key lets Delta skip files while
+  matching MERGE rows, and lets downstream joins on that key read less data.
+- **Automatic clustering:** `CLUSTER BY AUTO` needs predictive optimization
+  and is not exposed yet.
+
+### Scoped existing-key validation
+
+By default (`key_validation: full`) every merge scans the whole existing
+target twice, once for NULL keys and once with a group-by for duplicate
+keys, before writing. For large targets this can cost more than the merge.
+
+`"key_validation": "matched"` checks duplicate target keys only among target
+rows whose key occurs in the incoming data, using a left-semi join. Those
+are the rows a MERGE can update: a duplicate there would be updated twice,
+so it still fails before the write. The trade-offs:
+
+- Duplicate or NULL keys in rows the load does not touch are no longer
+  detected; NULL target keys can never match a MERGE.
+- In snapshot reconciliation (`WHEN NOT MATCHED BY SOURCE DELETE`), rows
+  with NULL keys are deleted as "missing from the source".
+- It is not yet available for SCD2 targets, which also scan current rows to
+  check history invariants.
+
+Use `matched` for large tables that only the framework writes (load groups
+enforce one writer per table). [orders-gold.json](../config/metadata/examples/orders-gold.json)
+uses both settings.
+
+### Compute
+
+The generated load-group jobs run each pipeline as its own task, so a heavy
+Gold model does not share a driver with other pipelines, and its retries and
+timeouts are its own.
+
+- **Serverless sizing:** serverless sizes each task automatically and has no
+  per-task size setting.
+- **Job-level mode:** the environment's `job_settings.performance_target`
+  sets the serverless mode for the whole job. `PERFORMANCE_OPTIMIZED`, the
+  default, starts fast; `STANDARD` costs less but starts in about 4-6
+  minutes. See [orchestration.md](./orchestration.md#environments).
+- **Classic job clusters:** sizing a single task needs classic job clusters,
+  which need a cloud-specific node type and the framework packaged as a
+  wheel. It is not implemented, because classic compute is not confirmed for
+  this workspace.
+
+On 2026-11-29,
+[databricks_physical_layout_integration.py](../tests/databricks_physical_layout_integration.py)
+passed on Serverless `DB_DEV`. It created a clustered table, re-clustered an
+existing unclustered table, and confirmed that `matched` validation allowed
+a duplicate key the load does not touch and rejected one it does.
+
 ## Future extensions
 
 The implementation intentionally does not yet execute dependencies, resolve

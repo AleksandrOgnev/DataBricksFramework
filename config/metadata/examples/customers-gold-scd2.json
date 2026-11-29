@@ -25,6 +25,7 @@
     "write_mode": "merge",
     "schema_evolution": "strict",
     "partition_by": [],
+    "cluster_by": ["customer_id"],
     "output_schema": {
       "columns": [
         {

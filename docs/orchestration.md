@@ -16,10 +16,14 @@ Implemented:
   passed on Serverless `DB_DEV`. It ran the real task runner in dependency
   order for two loads and one failing quality gate, then checked the Delta
   write metrics, the events, and the views. All test tables were dropped.
+- **Increment 3, Gold physical tuning.** Liquid clustering, scoped key
+  validation, and the job-level performance mode; see
+  [gold-transformations.md](./gold-transformations.md#heavy-models-physical-tuning).
+  Verified on `DB_DEV` on 2026-11-29 through Databricks Connect, and with
+  strict Bundle validation. Not redeployed.
 
-Next: Gold compute and clustering tuning (increment 3). Gold refresh
-strategies (window replace, materialized views, changed keys) follow as a
-separate step.
+Next: Gold refresh strategies (window replace, materialized views, changed
+keys), as a separate step.
 
 ## Load groups
 
@@ -106,6 +110,7 @@ Metadata keeps logical names such as `example_catalog.silver.customers`.
 | `storage_root` | Volume path for Auto Loader state: `<root>/<pipeline_id>/checkpoint` and `/schema`. |
 | `connections` | `connection_ref` to landing location. Locations only; never credentials. |
 | `triggers` | One trigger per group: `file_arrival`, `table_update`, or `schedule`. Triggers deploy **paused**; enabling one requires a reviewed `paused: false` change or an operator action. |
+| `job_settings` | Job-level settings for every generated job. Currently `performance_target`: `PERFORMANCE_OPTIMIZED` (default, fast start) or `STANDARD` (cheaper, slower start). |
 
 The environment file name must match the Bundle target. The task runner loads
 `config/environments/${bundle.target}.yaml`.

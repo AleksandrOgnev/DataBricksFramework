@@ -183,13 +183,15 @@ def generate_job(
         }],
     }
     document: dict[str, object] = {"resources": {"jobs": {job_key: job}}}
-    target_overrides = {
-        environment.name: {"resources": {"jobs": {job_key: _trigger(
-            environment.triggers[group.group_id], environment.name, group.group_id
-        )}}}
-        for environment in environments
-        if group.group_id in environment.triggers
-    }
+    target_overrides: dict[str, object] = {}
+    for environment in environments:
+        override: dict[str, object] = dict(environment.job_settings)
+        if group.group_id in environment.triggers:
+            override.update(_trigger(
+                environment.triggers[group.group_id], environment.name, group.group_id
+            ))
+        if override:
+            target_overrides[environment.name] = {"resources": {"jobs": {job_key: override}}}
     if target_overrides:
         document["targets"] = target_overrides
     return document

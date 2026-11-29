@@ -39,6 +39,37 @@ def _mapping(value: object) -> Mapping[str, object] | None:
 _WATERMARK_COLUMN_TYPES = {"timestamp": {"timestamp"}, "integer": {"integer", "long"}}
 
 
+def _physical_layout_issues(target: Mapping[str, object]) -> list[ValidationIssue]:
+    """Check clustering and key-validation settings against the target contract."""
+    issues: list[ValidationIssue] = []
+    cluster_by = target.get("cluster_by")
+    if isinstance(cluster_by, Sequence) and cluster_by:
+        if target.get("partition_by"):
+            issues.append(ValidationIssue(
+                "/target/cluster_by", "cluster_by_with_partition_by",
+                "liquid clustering and partitioning cannot be combined",
+            ))
+        output_schema = _mapping(target.get("output_schema"))
+        raw_columns = output_schema.get("columns") if output_schema else None
+        if isinstance(raw_columns, Sequence):
+            declared = {
+                str(column["name"]) for column in raw_columns if isinstance(column, Mapping)
+            }
+            missing = [str(name) for name in cluster_by if name not in declared]
+            if missing:
+                issues.append(ValidationIssue(
+                    "/target/cluster_by", "cluster_by_unknown_column",
+                    "clustering columns must be declared in target.output_schema: "
+                    + ", ".join(missing),
+                ))
+    if target.get("key_validation") == "matched" and target.get("history") is not None:
+        issues.append(ValidationIssue(
+            "/target/key_validation", "key_validation_history_unsupported",
+            "matched key validation is not supported for SCD2 history targets yet",
+        ))
+    return issues
+
+
 def _source_column_issues(
     source: Mapping[str, object], load: Mapping[str, object], ingestion: object
 ) -> list[ValidationIssue]:
@@ -254,6 +285,7 @@ class MetadataValidator:
         source_type = source["type"]
         ingestion = load.get("ingestion", "batch")
         issues.extend(_source_column_issues(source, load, ingestion))
+        issues.extend(_physical_layout_issues(target))
         if ingestion == "autoloader":
             if source_type not in {"csv", "json", "parquet"}:
                 issues.append(

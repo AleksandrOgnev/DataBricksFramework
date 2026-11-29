@@ -25,6 +25,8 @@
     "write_mode": "merge",
     "schema_evolution": "strict",
     "partition_by": [],
+    "cluster_by": ["order_id"],
+    "key_validation": "matched",
     "output_schema": {
       "columns": [
         {

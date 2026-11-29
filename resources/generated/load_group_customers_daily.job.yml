@@ -179,6 +179,7 @@ targets:
     resources:
       jobs:
         load_group_customers_daily:
+          performance_target: PERFORMANCE_OPTIMIZED
           trigger:
             pause_status: PAUSED
             file_arrival:

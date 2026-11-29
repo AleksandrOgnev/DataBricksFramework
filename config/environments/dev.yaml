@@ -31,3 +31,8 @@ triggers:
   customers_daily:
     file_arrival:
       url: /Volumes/alekscatalog/aleksschema/alexvolume/landing/customers/
+
+# Job-level settings for every generated load-group job. Serverless sizes
+# compute automatically; STANDARD costs less but starts in about 4-6 minutes.
+job_settings:
+  performance_target: PERFORMANCE_OPTIMIZED

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import cast
 
@@ -21,8 +21,9 @@ from databricks_metadata_etl.metadata.loader import MetadataLoader
 _IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _ENVIRONMENT_KEYS = {
     "name", "schemas", "control_schema", "control_table_prefix", "storage_root",
-    "connections", "triggers",
+    "connections", "triggers", "job_settings",
 }
+_JOB_SETTINGS = {"performance_target": {"PERFORMANCE_OPTIMIZED", "STANDARD"}}
 
 
 class EnvironmentConfigurationError(MetadataError):
@@ -48,6 +49,7 @@ class EnvironmentConfig:
     connections: Mapping[str, str]
     triggers: Mapping[str, Mapping[str, object]]
     control_table_prefix: str = ""
+    job_settings: Mapping[str, str] = field(default_factory=dict)
 
     def physical_table(self, logical: str) -> str:
         """Map ``catalog.schema.table`` to its physical three-part name."""
@@ -148,6 +150,16 @@ def load_environment(path: Path) -> EnvironmentConfig:
     ):
         raise EnvironmentConfigurationError(f"{path.name}: triggers must map load groups to objects")
 
+    job_settings = document.get("job_settings", {})
+    if not isinstance(job_settings, Mapping) or any(
+        key not in _JOB_SETTINGS or value not in _JOB_SETTINGS[key]
+        for key, value in job_settings.items()
+    ):
+        raise EnvironmentConfigurationError(
+            f"{path.name}: job_settings supports performance_target "
+            "PERFORMANCE_OPTIMIZED or STANDARD"
+        )
+
     return EnvironmentConfig(
         name,
         schemas,
@@ -157,6 +169,7 @@ def load_environment(path: Path) -> EnvironmentConfig:
         cast(Mapping[str, str], dict(connections)),
         cast(Mapping[str, Mapping[str, object]], dict(triggers)),
         control_prefix,
+        cast(Mapping[str, str], dict(job_settings)),
     )
 
 

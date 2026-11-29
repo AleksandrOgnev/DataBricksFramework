@@ -2,6 +2,7 @@
 
 import logging
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol, cast
 
@@ -92,6 +93,56 @@ def _target_table_name(definition: PipelineDefinition) -> str:
     return ".".join(_quote_identifier(identifier) for identifier in identifiers)
 
 
+def clustering_columns(definition: PipelineDefinition) -> tuple[str, ...]:
+    target = definition.document["target"]
+    columns = target.get("cluster_by") if isinstance(target, Mapping) else None
+    return tuple(str(column) for column in columns) if columns else ()
+
+
+def create_target_table(
+    dataframe: DataFrameLike, table_name: str, definition: PipelineDefinition
+) -> None:
+    """Create a target once (never overwrite), with declared liquid clustering."""
+    writer = dataframe.write.format("delta")
+    columns = clustering_columns(definition)
+    if columns:
+        writer = writer.clusterBy(*columns)
+    writer.mode("error").saveAsTable(table_name)
+
+
+def ensure_clustering(
+    spark: SparkSessionLike, table_name: str, definition: PipelineDefinition
+) -> None:
+    """Align an existing table's clustering keys with metadata.
+
+    ``ALTER TABLE ... CLUSTER BY`` changes only table metadata; existing files
+    are reclustered by later OPTIMIZE runs. Clustering that metadata does not
+    declare is left unchanged.
+    """
+    columns = clustering_columns(definition)
+    if not columns:
+        return
+    session = cast(Any, spark)
+    detail = session.sql(f"DESCRIBE DETAIL {table_name}").collect()[0]
+    current = tuple(detail["clusteringColumns"] or ())
+    if tuple(column.casefold() for column in current) == tuple(
+        column.casefold() for column in columns
+    ):
+        return
+    if detail["partitionColumns"]:
+        raise BronzeProcessingError(
+            "cannot apply cluster_by to a partitioned table; migrate it explicitly"
+        )
+    session.sql(
+        f"ALTER TABLE {table_name} CLUSTER BY "
+        f"({', '.join(_quote_identifier(column) for column in columns)})"
+    )
+    logger.info(
+        "Changed clustering of pipeline %s target from %s to %s",
+        definition.pipeline_id, list(current), list(columns),
+    )
+
+
 class DeltaMergeSink:
     """Create or upsert a Delta table without destructive replacement."""
 
@@ -150,19 +201,18 @@ class DeltaMergeSink:
             self._validate_merge_keys(dataframe, definition.primary_key, "source")
 
         if not spark.catalog.tableExists(table_name):
-            dataframe.write.format("delta").mode("error").saveAsTable(
-                table_name
-            )
+            create_target_table(dataframe, table_name, definition)
             logger.info(
                 "Created Delta table for pipeline %s",
                 definition.pipeline_id,
             )
             return "created"
 
+        ensure_clustering(spark, table_name, definition)
         target = spark.table(table_name)
-        self._validate_merge_keys(target, keys, "target")
+        self._validate_target_keys(target, dataframe, keys, definition)
         if tuple(keys) != definition.primary_key:
-            self._validate_merge_keys(target, definition.primary_key, "target")
+            self._validate_target_keys(target, dataframe, definition.primary_key, definition)
         condition = " AND ".join(
             f"target.{_quote_identifier(key)} = source.{_quote_identifier(key)}"
             for key in keys
@@ -254,12 +304,13 @@ class DeltaMergeSink:
             raise BronzeProcessingError("snapshot reconciliation requires configured primary keys")
         self._validate_merge_keys(dataframe, keys, "source")
         if not spark.catalog.tableExists(table_name):
-            dataframe.write.format("delta").mode("error").saveAsTable(table_name)
+            create_target_table(dataframe, table_name, definition)
             logger.info("Created Delta table for pipeline %s", definition.pipeline_id)
             return "created"
 
+        ensure_clustering(spark, table_name, definition)
         target = spark.table(table_name)
-        self._validate_merge_keys(target, keys, "target")
+        self._validate_target_keys(target, dataframe, keys, definition)
         if set(dataframe.columns) != set(target.columns):
             raise BronzeProcessingError("snapshot source and target columns must match")
         condition = " AND ".join(
@@ -298,6 +349,28 @@ class DeltaMergeSink:
         merge.whenNotMatchedInsertAll().whenNotMatchedBySourceDelete().execute()
         logger.info("Reconciled Delta table for pipeline %s", definition.pipeline_id)
         return "reconciled"
+
+    def _validate_target_keys(
+        self,
+        target: DataFrameLike,
+        source: DataFrameLike,
+        keys: tuple[str, ...],
+        definition: PipelineDefinition,
+    ) -> None:
+        """Validate existing-target keys at the configured scope.
+
+        ``matched`` checks only target rows whose key occurs in the validated
+        source: these are the rows a MERGE can update, so a duplicate there
+        would be updated twice. It skips the full-table NULL and duplicate scan.
+        """
+        options = definition.document["target"]
+        mode = options.get("key_validation", "full") if isinstance(options, Mapping) else "full"
+        if mode != "matched":
+            self._validate_merge_keys(target, keys, "target")
+            return
+        matched = target.join(source.selectExpr(*map(_quote_identifier, keys)), list(keys),
+                              "left_semi")
+        self._validate_merge_keys(matched, keys, "matched target")
 
     @staticmethod
     def _validate_merge_keys(
