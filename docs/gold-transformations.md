@@ -360,12 +360,17 @@ not a substitute for the `window_replace` strategy when the upstream repeatedly
 overwrites a moving window, because the rewritten rows appear as changes to
 the MV. In that case use `replaceWhere` directly.
 
-Quality currently runs on the model result before the MV command, preserving
-the framework's fail-before-write behavior. This performs additional model
-work, and quarantine is deliberately unsupported. Warn/fail outcomes are
-recorded before refresh; a failed gate leaves the MV unchanged. The existing
-task runner captures target Delta versions and records the MV lifecycle
-action, duration, quality status, and any recognized Delta write metrics.
+Quality runs on the model result before the MV command, preserving the
+framework's fail-before-write behavior. `refresh.post_quality: true` performs
+a second evaluation against the persisted materialized view after refresh and
+returns those results as the run's final quality status. Both evaluations are
+append-only quality records with the same deterministic rule IDs; the latest
+record represents the persisted-target check. A post-refresh failure marks the
+run failed but cannot roll back the completed Databricks refresh. Quarantine
+is deliberately unsupported in both phases. Warn/fail pre-refresh failure
+leaves the MV unchanged. Post-refresh evaluation adds one target read but is
+recommended where the MV definition or Databricks refresh behavior must be
+verified independently from the source query result.
 
 The opt-in
 [databricks_materialized_view_integration.py](../tests/databricks_materialized_view_integration.py)
@@ -378,7 +383,7 @@ The root Bundle was then strictly validated and deployed to `dev`, with
 
 ## Future extensions
 
-Post-refresh quality sampling is not implemented yet.
+No additional Gold refresh extensions are currently planned.
 
 The standalone processor does not execute dependencies. The load-group
 orchestrator runs its inferred and explicit dependencies first. Gold

@@ -245,6 +245,11 @@
                 "policy": {
                   "enum": ["auto", "incremental"],
                   "default": "auto"
+                },
+                "post_quality": {
+                  "type": "boolean",
+                  "default": false,
+                  "description": "Re-evaluate warn/fail quality rules against the persisted materialized view after refresh."
                 }
               }
             }

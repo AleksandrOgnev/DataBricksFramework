@@ -365,6 +365,65 @@ def test_materialized_view_quality_gate_runs_before_refresh():
     assert sink.calls == []
 
 
+class PostRefreshQuality:
+    def __init__(self, fail_after_refresh=False):
+        self.calls = []
+        self.fail_after_refresh = fail_after_refresh
+
+    def apply(
+        self, spark, dataframe, definition, run_id, *,
+        allow_quarantine=True, reference_inputs=(),
+    ):
+        self.calls.append((dataframe, allow_quarantine, reference_inputs))
+        if self.fail_after_refresh and len(self.calls) == 2:
+            raise RuntimeError("persisted quality rejected")
+        return QualityOutcome(dataframe, (), 0)
+
+
+def test_materialized_view_can_validate_persisted_target_after_refresh():
+    document = materialized_document()
+    document["target"]["refresh"]["post_quality"] = True
+    document["quality_rules"] = [{
+        "id": "customer_id_required", "stage": "gold", "type": "not_null",
+        "columns": ["customer_id"], "severity": "error", "action": "fail",
+        "threshold": 0.0, "parameters": {},
+    }]
+    quality = PostRefreshQuality()
+    sink = MaterializedSink()
+
+    GoldProcessor(
+        SqlModelRegistry(MODEL_ROOT, {MODEL_REF}),
+        quality=quality,
+        materialized_view_sink=sink,
+    ).process(FakeSpark(), definition(document), run_id="run-1")
+
+    assert len(quality.calls) == 2
+    assert all(not call[1] for call in quality.calls)
+    assert quality.calls[0][2] == ()
+    assert quality.calls[1][2] == ("silver_customers",)
+    assert len(sink.calls) == 1
+
+
+def test_materialized_view_post_refresh_failure_reports_after_persisted_refresh():
+    document = materialized_document()
+    document["target"]["refresh"]["post_quality"] = True
+    document["quality_rules"] = [{
+        "id": "customer_id_required", "stage": "gold", "type": "not_null",
+        "columns": ["customer_id"], "severity": "error", "action": "fail",
+        "threshold": 0.0, "parameters": {},
+    }]
+    sink = MaterializedSink()
+
+    with pytest.raises(RuntimeError, match="persisted quality rejected"):
+        GoldProcessor(
+            SqlModelRegistry(MODEL_ROOT, {MODEL_REF}),
+            quality=PostRefreshQuality(fail_after_refresh=True),
+            materialized_view_sink=sink,
+        ).process(FakeSpark(), definition(document), run_id="run-1")
+
+    assert len(sink.calls) == 1
+
+
 def test_materialized_view_rejects_direct_table_reference_before_model_execution(
     tmp_path,
 ):

@@ -269,6 +269,21 @@ class GoldProcessor:
                 table_inputs,
                 bound_arguments,
             )
+            if refresh is not None and refresh.get("post_quality", False):
+                persisted = spark.table(target)
+                validate_output_schema(
+                    cast(ContractDataFrame, persisted), definition
+                )
+                post_outcome = apply_quality_gate(
+                    self._quality,
+                    cast(Any, spark),
+                    cast(Any, persisted),
+                    definition,
+                    run_id,
+                    allow_quarantine=False,
+                    reference_inputs=tuple(table_inputs),
+                )
+                outcome = post_outcome
         elif history is not None:
             action = self._scd2_sink.write(
                 cast(Scd2SparkSession, spark),

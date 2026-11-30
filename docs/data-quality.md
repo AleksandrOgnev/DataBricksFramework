@@ -133,6 +133,14 @@ Ordered-batch Bronze and Auto Loader Jobs accept an optional
 `quality_results_table`; the generated load-group runner always configures the
 environment's control table.
 
+Managed materialized-view pipelines may set
+`target.refresh.post_quality: true`. The rule set runs once against the model
+result before refresh and once against the persisted materialized view after
+refresh. The post-refresh result is returned to orchestration as the final
+quality status. A failure in the second phase cannot undo the already
+completed MV refresh, so it is an alertable run failure rather than a
+transactional rollback boundary.
+
 ## Results table
 
 `DeltaQualityResultSink` creates `pipeline_quality_results` if absent (the

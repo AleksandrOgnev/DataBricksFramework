@@ -27,7 +27,8 @@
     "partition_by": [],
     "refresh": {
       "strategy": "materialized_view",
-      "policy": "incremental"
+      "policy": "incremental",
+      "post_quality": true
     },
     "output_schema": {
       "columns": [

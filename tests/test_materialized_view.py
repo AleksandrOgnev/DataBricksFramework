@@ -38,6 +38,7 @@ def test_materialized_view_example_loads_without_primary_key():
 
     assert value.write_mode == "managed"
     assert value.primary_key == ()
+    assert value.document["target"]["refresh"]["post_quality"] is True
 
 
 @pytest.mark.parametrize(
