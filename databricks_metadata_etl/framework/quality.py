@@ -23,8 +23,10 @@ from databricks_metadata_etl.metadata.models import PipelineDefinition
 
 logger = logging.getLogger(__name__)
 
-SUPPORTED_RULE_TYPES = frozenset({"not_null", "unique", "accepted_values"})
-_DEFERRED_RULE_TYPES = frozenset({"referential_integrity", "custom"})
+SUPPORTED_RULE_TYPES = frozenset(
+    {"not_null", "unique", "accepted_values", "referential_integrity"}
+)
+_DEFERRED_RULE_TYPES = frozenset({"custom"})
 _SEVERITY_BY_ACTION = {"warn": "warning", "fail": "error", "quarantine": "error"}
 _FRAMEWORK_PREFIX = "_dq_"
 _IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -88,6 +90,8 @@ class QualityRule:
     action: str
     threshold: float
     accepted_values: tuple[QualityValue, ...] = ()
+    reference_input: str | None = None
+    reference_column: str | None = None
 
 
 @dataclass(frozen=True)
@@ -187,6 +191,8 @@ def quality_rules(definition: PipelineDefinition) -> tuple[QualityRule, ...]:
             raise QualityConfigurationError(f"quality rule {rule_id!r}: metadata is invalid")
 
         values: tuple[QualityValue, ...] = ()
+        reference_input: str | None = None
+        reference_column: str | None = None
         if rule_type == "accepted_values":
             if len(columns) != 1 or set(parameters) != {"values"}:
                 raise QualityConfigurationError(
@@ -206,6 +212,21 @@ def quality_rules(definition: PipelineDefinition) -> tuple[QualityRule, ...]:
                     "unique scalar values"
                 )
             values = tuple(raw_values)
+        elif rule_type == "referential_integrity":
+            if (
+                len(columns) != 1
+                or set(parameters) != {"input", "column"}
+                or not isinstance(parameters["input"], str)
+                or not isinstance(parameters["column"], str)
+                or not _IDENTIFIER.fullmatch(parameters["input"])
+                or not _IDENTIFIER.fullmatch(parameters["column"])
+            ):
+                raise QualityConfigurationError(
+                    f"quality rule {rule_id!r}: referential_integrity requires one "
+                    "column and exactly identifier 'input' and 'column' parameters"
+                )
+            reference_input = parameters["input"]
+            reference_column = parameters["column"]
         elif parameters:
             raise QualityConfigurationError(
                 f"quality rule {rule_id!r}: {rule_type} does not accept parameters"
@@ -214,12 +235,17 @@ def quality_rules(definition: PipelineDefinition) -> tuple[QualityRule, ...]:
             QualityRule(
                 rule_id, stage, str(rule_type), tuple(columns),
                 _SEVERITY_BY_ACTION[action], action, float(threshold), values,
+                reference_input, reference_column,
             )
         )
     return tuple(rules)
 
 
-def failure_predicate(rule: QualityRule, index: int, args: dict[str, object]) -> str:
+def failure_predicate(
+    rule: QualityRule,
+    index: int,
+    args: dict[str, object],
+) -> str:
     """Return a non-null boolean SQL expression that is true for failing rows.
 
     Accepted values are bound into ``args`` as named parameters and are never
@@ -238,6 +264,19 @@ def failure_predicate(rule: QualityRule, index: int, args: dict[str, object]) ->
             args[name] = value
             markers.append(f":{name}")
         return f"{columns[0]} IS NOT NULL AND NOT ({columns[0]} IN ({', '.join(markers)}))"
+    if rule.rule_type == "referential_integrity":
+        if rule.reference_input is None or rule.reference_column is None:
+            raise QualityConfigurationError(
+                "referential integrity rule is missing its input mapping"
+            )
+        reference = f"_dq_reference_{index}"
+        return (
+            f"{columns[0]} IS NOT NULL AND NOT EXISTS ("
+            f"SELECT 1 FROM {_q(rule.reference_input)} AS {_q(reference)} "
+            f"WHERE {_q(reference)}.{_q(rule.reference_column)} = "
+            f"{_q('_dq_source')}.{columns[0]}"
+            ")"
+        )
     raise QualityConfigurationError(f"quality rule type {rule.rule_type!r} is not executable")
 
 
@@ -318,6 +357,7 @@ class QualityEngine:
         *,
         allow_quarantine: bool = True,
         record_results: bool = True,
+        reference_inputs: Sequence[str] = (),
     ) -> QualityOutcome:
         rules = quality_rules(definition)
         if not rules:
@@ -344,6 +384,17 @@ class QualityEngine:
                     f"quality rule {rule.rule_id!r} references missing columns: "
                     + ", ".join(missing)
                 )
+        missing_inputs = sorted({
+            rule.reference_input
+            for rule in rules
+            if rule.reference_input is not None
+            and rule.reference_input not in reference_inputs
+        })
+        if missing_inputs:
+            raise QualityConfigurationError(
+                "referential integrity inputs are not registered: "
+                + ", ".join(missing_inputs)
+            )
 
         view = f"_dq_input_{uuid.uuid4().hex}"
         dataframe.createOrReplaceTempView(view)
@@ -353,7 +404,11 @@ class QualityEngine:
             f"({failure_predicate(rule, index, args)}) AS {_q(flag)}"
             for index, (rule, flag) in enumerate(zip(rules, flags, strict=True))
         ]
-        flagged = spark.sql(f"SELECT *, {', '.join(predicates)} FROM {_q(view)}", args)
+        flagged = spark.sql(
+            f"SELECT {_q('_dq_source')}.*, {', '.join(predicates)} "
+            f"FROM {_q(view)} AS {_q('_dq_source')}",
+            args,
+        )
         quarantine_rule_flags = [
             flag for rule, flag in zip(rules, flags, strict=True) if rule.action == "quarantine"
         ]
@@ -434,6 +489,7 @@ def apply_quality_gate(
     *,
     allow_quarantine: bool = True,
     record_results: bool = True,
+    reference_inputs: Sequence[str] = (),
 ) -> QualityOutcome:
     """Run configured rules, failing closed when rules exist but cannot execute."""
     if not definition.document["quality_rules"]:
@@ -445,9 +501,22 @@ def apply_quality_gate(
     if run_id is None:
         raise QualityConfigurationError("quality rules require a run_id")
     if record_results:
+        if reference_inputs:
+            return engine.apply(
+                spark, dataframe, definition, run_id,
+                allow_quarantine=allow_quarantine,
+                reference_inputs=reference_inputs,
+            )
         return engine.apply(
             spark, dataframe, definition, run_id,
             allow_quarantine=allow_quarantine,
+        )
+    if reference_inputs:
+        return engine.apply(
+            spark, dataframe, definition, run_id,
+            allow_quarantine=allow_quarantine,
+            record_results=False,
+            reference_inputs=reference_inputs,
         )
     return engine.apply(
         spark, dataframe, definition, run_id,

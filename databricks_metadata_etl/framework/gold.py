@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -247,6 +247,17 @@ class GoldProcessor:
         outcome = apply_quality_gate(
             self._quality, cast(Any, spark), cast(Any, dataframe), definition, run_id,
             allow_quarantine=allow_quarantine,
+            reference_inputs=(
+                tuple(table_inputs)
+                if any(
+                    isinstance(rule, Mapping)
+                    and rule.get("type") == "referential_integrity"
+                    for rule in cast(
+                        Sequence[object], definition.document["quality_rules"]
+                    )
+                )
+                else ()
+            ),
         )
         dataframe = cast(GoldDataFrame, outcome.dataframe)
         if materialized:

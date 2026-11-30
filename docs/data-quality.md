@@ -8,9 +8,9 @@ with `warn`, `fail`, and `quarantine` actions, recorded in
 full-load and change-detection paths, Auto Loader Bronze micro-batches, and
 `GoldProcessor`.
 
-Not yet implemented: `referential_integrity` and `custom` rules. Auto Loader
-supports `warn` and `fail`, but rejects `quarantine` because a quarantine
-`replaceWhere` per micro-batch cannot preserve the complete run result.
+Not yet implemented: `custom` rules. Auto Loader supports `warn` and `fail`,
+but rejects `quarantine` because a quarantine `replaceWhere` per micro-batch
+cannot preserve the complete run result.
 
 On 2026-11-28, [databricks_quality_integration.py](../tests/databricks_quality_integration.py)
 passed on Serverless `DB_DEV` against a Gold keyed merge. It checked the
@@ -58,11 +58,33 @@ only when `rows_failed / rows_checked > threshold`. Empty input passes.
 | `not_null` | one or more | `{}` | any listed column is NULL |
 | `unique` | one or more (composite key) | `{}` | all key columns are non-NULL and the key occurs more than once |
 | `accepted_values` | exactly one | `{"values": [...]}` non-empty, unique scalars | value is non-NULL and not in `values` |
+| `referential_integrity` | exactly one | `{"input": "orders", "column": "customer_id"}` | non-NULL output value has no match in the declared input |
 
 NULLs pass `unique` and `accepted_values`: combine them with `not_null` when
 NULLs are not allowed. Accepted values are bound as SQL named parameters and
 never interpolated into SQL text. Rule columns must exist in the outgoing
 DataFrame, and input columns must not use the reserved `_dq_` prefix.
+
+Referential integrity is currently available for Gold SQL models. `input`
+must name the pipeline source ID or a table alias declared in the model's
+`parameters.inputs`; it cannot contain a physical table name or SQL
+expression. The framework resolves and registers the governed input view
+before evaluating a correlated `NOT EXISTS` predicate. Duplicate reference
+rows do not fan out the output or alter counts. Combine the rule with
+`not_null` when NULL foreign keys must fail.
+
+```json
+{
+  "id": "orders_customer_exists",
+  "stage": "gold",
+  "type": "referential_integrity",
+  "columns": ["customer_id"],
+  "severity": "error",
+  "action": "fail",
+  "threshold": 0.0,
+  "parameters": {"input": "orders", "column": "customer_id"}
+}
+```
 
 Example:
 

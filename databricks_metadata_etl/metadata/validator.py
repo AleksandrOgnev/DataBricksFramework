@@ -804,6 +804,20 @@ class MetadataValidator:
                 )
 
         quality_rules = cast(Sequence[object], document["quality_rules"])
+        reference_aliases: set[str] = set()
+        source_id = source.get("id")
+        if isinstance(source_id, str):
+            reference_aliases.add(source_id)
+        for transformation in transformations:
+            operation = _mapping(transformation)
+            if operation is None or operation.get("operation") != "sql_model":
+                continue
+            parameters = _mapping(operation.get("parameters"))
+            inputs = _mapping(parameters.get("inputs")) if parameters else None
+            if inputs is not None:
+                reference_aliases.update(
+                    alias for alias in inputs if isinstance(alias, str)
+                )
         for index, rule in enumerate(quality_rules):
             quality_rule = _mapping(rule)
             if quality_rule is not None and quality_rule["stage"] != target_layer:
@@ -812,6 +826,50 @@ class MetadataValidator:
                         f"/quality_rules/{index}/stage",
                         "stage_target_mismatch",
                         "quality rule stage must match this pipeline's target layer",
+                    )
+                )
+            if quality_rule is None or quality_rule.get("type") != "referential_integrity":
+                continue
+            rule_columns = quality_rule.get("columns")
+            parameters = _mapping(quality_rule.get("parameters"))
+            reference_input = parameters.get("input") if parameters else None
+            reference_column = parameters.get("column") if parameters else None
+            path = f"/quality_rules/{index}"
+            if target_layer != "gold":
+                issues.append(
+                    ValidationIssue(
+                        path,
+                        "referential_integrity_stage_unsupported",
+                        "referential_integrity is currently supported only for "
+                        "Gold SQL models with declared inputs",
+                    )
+                )
+            if (
+                not isinstance(rule_columns, Sequence)
+                or isinstance(rule_columns, str)
+                or len(rule_columns) != 1
+                or parameters is None
+                or set(parameters) != {"input", "column"}
+                or not isinstance(reference_input, str)
+                or not isinstance(reference_column, str)
+                or not _SQL_IDENTIFIER.fullmatch(reference_input)
+                or not _SQL_IDENTIFIER.fullmatch(reference_column)
+            ):
+                issues.append(
+                    ValidationIssue(
+                        f"{path}/parameters",
+                        "referential_integrity_contract",
+                        "referential_integrity requires one output column and "
+                        "identifier parameters input and column",
+                    )
+                )
+            elif reference_input not in reference_aliases:
+                issues.append(
+                    ValidationIssue(
+                        f"{path}/parameters/input",
+                        "referential_integrity_input_unknown",
+                        "referential_integrity input must name the source ID or "
+                        "a declared Gold SQL model input alias",
                     )
                 )
 

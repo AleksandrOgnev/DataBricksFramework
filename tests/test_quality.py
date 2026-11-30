@@ -15,6 +15,7 @@ from databricks_metadata_etl.framework.quality import (
 from databricks_metadata_etl.metadata import (
     DataQualityError,
     MetadataManager,
+    MetadataValidationError,
     QualityConfigurationError,
 )
 
@@ -92,7 +93,6 @@ def engine():
 @pytest.mark.parametrize(
     ("overrides", "message"),
     [
-        ({"type": "referential_integrity"}, "not supported yet"),
         ({"type": "custom"}, "not supported yet"),
         ({"severity": "warning"}, "requires severity"),
         ({"action": "warn"}, "requires severity"),
@@ -114,6 +114,41 @@ def test_rule_parsing_rejects_unsupported_metadata(overrides, message):
 def test_rule_parsing_rejects_duplicate_ids():
     with pytest.raises(QualityConfigurationError, match="duplicated"):
         quality_rules(definition(rule(), rule(type="unique")))
+
+
+def test_referential_integrity_rule_uses_a_declared_input_alias():
+    parsed = quality_rules(definition(rule(
+        type="referential_integrity",
+        parameters={"input": "silver_customers", "column": "customer_id"},
+    )))
+
+    assert parsed[0].reference_input == "silver_customers"
+    assert parsed[0].reference_column == "customer_id"
+
+
+@pytest.mark.parametrize(
+    "parameters",
+    [
+        {},
+        {"input": "silver_customers"},
+        {"input": "catalog.schema.table", "column": "customer_id"},
+    ],
+)
+def test_referential_integrity_rejects_invalid_parameters(parameters):
+    with pytest.raises(MetadataValidationError):
+        definition(rule(type="referential_integrity", parameters=parameters))
+
+
+def test_referential_integrity_rejects_undeclared_input_alias():
+    with pytest.raises(MetadataValidationError) as error:
+        definition(rule(
+            type="referential_integrity",
+            parameters={"input": "orders", "column": "customer_id"},
+        ))
+
+    assert "referential_integrity_input_unknown" in {
+        issue.code for issue in error.value.issues
+    }
 
 
 @pytest.mark.parametrize(
@@ -251,6 +286,46 @@ def test_quarantine_is_rejected_when_the_write_deletes_missing_rows():
         quality.apply(
             spark, FakeFrame(spark, COLUMNS), definition(rule(action="quarantine")), "1",
             allow_quarantine=False,
+        )
+    assert spark.queries == []
+
+
+def test_referential_integrity_builds_an_anti_existence_predicate():
+    quality, _, _ = engine()
+    spark = FakeSpark({"rows_checked": 2, "_dq_flag_0": 1, "_dq_quarantine_rows": 0})
+
+    quality.apply(
+        spark,
+        FakeFrame(spark, COLUMNS),
+        definition(rule(
+            type="referential_integrity",
+            action="warn",
+            severity="warning",
+            parameters={"input": "silver_customers", "column": "customer_id"},
+        )),
+        "run-1",
+        reference_inputs=("silver_customers",),
+    )
+
+    query, _ = spark.queries[0]
+    assert "FROM `_dq_input_" in query
+    assert "FROM `silver_customers` AS `_dq_reference_0`" in query
+    assert "`_dq_reference_0`.`customer_id` = `_dq_source`.`customer_id`" in query
+
+
+def test_referential_integrity_requires_the_input_to_be_registered():
+    quality, _, _ = engine()
+    spark = FakeSpark({})
+
+    with pytest.raises(QualityConfigurationError, match="not registered"):
+        quality.apply(
+            spark,
+            FakeFrame(spark, COLUMNS),
+            definition(rule(
+                type="referential_integrity",
+                parameters={"input": "silver_customers", "column": "customer_id"},
+            )),
+            "run-1",
         )
     assert spark.queries == []
 

@@ -616,7 +616,7 @@
           },
           "parameters": {
             "type": "object",
-            "description": "Rule-specific parameters validated by the framework rule registry."
+            "description": "Rule-specific parameters validated by the framework rule registry. referential_integrity uses {input, column}, where input is the source ID or a declared Gold SQL-model input alias."
           }
         }
       }

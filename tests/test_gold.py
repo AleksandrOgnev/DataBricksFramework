@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from databricks_metadata_etl.framework.gold import GoldProcessor, SqlModelRegistry
+from databricks_metadata_etl.framework.quality import QualityOutcome
 from databricks_metadata_etl.framework.scd2 import build_scd2_merge_sql
 from databricks_metadata_etl.metadata import (
     GoldProcessingError,
@@ -150,6 +151,43 @@ def test_sql_model_registers_additional_metadata_inputs_and_scalar_arguments():
         "example_catalog.silver.customer_orders",
     ]
     assert spark.arguments == [{"minimum_total": 10, "active": True}]
+
+
+def test_gold_quality_receives_registered_input_aliases():
+    document = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    document["transformations"][0]["parameters"]["inputs"] = {
+        "orders": "example_catalog.silver.customer_orders"
+    }
+    document["quality_rules"] = [{
+        "id": "orders_customer_exists",
+        "stage": "gold",
+        "type": "referential_integrity",
+        "columns": ["customer_id"],
+        "severity": "warning",
+        "action": "warn",
+        "threshold": 0.0,
+        "parameters": {"input": "orders", "column": "customer_id"},
+    }]
+
+    class RecordingQuality:
+        def __init__(self):
+            self.inputs = ()
+
+        def apply(
+            self, spark, dataframe, definition, run_id, *,
+            allow_quarantine=True, reference_inputs=(),
+        ):
+            self.inputs = reference_inputs
+            return QualityOutcome(dataframe, (), 0)
+
+    quality = RecordingQuality()
+    GoldProcessor(
+        SqlModelRegistry(MODEL_ROOT, {MODEL_REF}),
+        FakeSink(),
+        quality=quality,
+    ).process(FakeSpark(), definition(document), run_id="run-1")
+
+    assert quality.inputs == ("silver_customers", "orders")
 
 
 @pytest.mark.parametrize(
