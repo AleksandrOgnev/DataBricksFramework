@@ -40,8 +40,8 @@ Implemented:
   Verified on `DB_DEV` on 2026-11-29 through Databricks Connect, and with
   strict Bundle validation. Not redeployed.
 
-Next: further Gold refresh strategies (materialized views, changed keys).
-Window replace is implemented; see
+Next: changed-key Gold recompute. Window replace and managed materialized-view
+refresh are implemented; see
 [gold-transformations.md](./gold-transformations.md#refresh-strategy-window-replace).
 
 ## Load groups
@@ -164,6 +164,15 @@ the result again against the approved catalogs, and calls the Bronze
 `{{job.run_id}}`. SCD2 models use `{{job.start_time.iso_datetime}}` as their
 effective time, so a repair run of the same job run replays with the same
 timestamp.
+
+Managed materialized-view Gold pipelines use the same generated Python task.
+The runner resolves all declared input names, evaluates the reviewed model and
+quality gate, and issues Databricks' `CREATE OR REFRESH MATERIALIZED VIEW`
+through Serverless. Dependencies still come from the normal lineage graph.
+The strict `incremental` refresh policy fails rather than falling back to a
+full recompute; `auto` permits Databricks' cost-based fallback. No separate
+Lakeflow pipeline resource or schedule is generated. The opt-in live harness
+is documented in [gold-transformations.md](./gold-transformations.md#refresh-strategy-materialized-views).
 
 ## Run log and load overview
 

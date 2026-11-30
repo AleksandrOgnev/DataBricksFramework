@@ -1,0 +1,72 @@
+{
+  "metadata_schema_version": "1.0",
+  "pipeline": {
+    "id": "orders_daily_materialized",
+    "definition_version": "1.0.0",
+    "name": "Daily order summary materialized view",
+    "description": "Maintain an incrementally refreshed daily revenue summary.",
+    "owner": "data-platform",
+    "enabled": true,
+    "dependencies": []
+  },
+  "source": {
+    "id": "silver_orders",
+    "type": "delta",
+    "connection_ref": "silver_order_table",
+    "object": "example_catalog.silver.orders",
+    "format_options": {}
+  },
+  "target": {
+    "catalog": "example_catalog",
+    "target_schema": "gold",
+    "table": "orders_daily_summary_mv",
+    "format": "delta",
+    "layer": "gold",
+    "write_mode": "managed",
+    "schema_evolution": "strict",
+    "partition_by": [],
+    "refresh": {
+      "strategy": "materialized_view",
+      "policy": "incremental"
+    },
+    "output_schema": {
+      "columns": [
+        {"name": "order_date", "type": "date", "nullable": true, "role": "operational"},
+        {"name": "revenue", "type": "decimal(18,2)", "nullable": true, "role": "operational"},
+        {"name": "order_count", "type": "long", "nullable": false, "role": "operational"}
+      ]
+    }
+  },
+  "load": {
+    "mode": "full",
+    "primary_key": []
+  },
+  "transformations": [
+    {
+      "id": "orders_daily_summary_model",
+      "stage": "gold",
+      "operation": "sql_model",
+      "parameters": {
+        "inputs": {},
+        "arguments": {}
+      },
+      "code_ref": "gold/orders_daily_summary.sql"
+    }
+  ],
+  "quality_rules": [
+    {
+      "id": "order_date_present",
+      "stage": "gold",
+      "type": "not_null",
+      "columns": ["order_date"],
+      "severity": "error",
+      "action": "fail",
+      "threshold": 0.0,
+      "parameters": {}
+    }
+  ],
+  "operational": {
+    "max_retries": 1,
+    "timeout_minutes": 120
+  }
+}

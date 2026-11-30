@@ -42,28 +42,70 @@ _WATERMARK_COLUMN_TYPES = {"timestamp": {"timestamp"}, "integer": {"integer", "l
 def _refresh_issues(
     target: Mapping[str, object], document: Mapping[str, object]
 ) -> list[ValidationIssue]:
-    """Check a window_replace refresh against the target and quality contract."""
+    """Check a Gold refresh against its target and quality contracts."""
     refresh = cast(Mapping[str, object], target["refresh"])
     issues: list[ValidationIssue] = []
 
     def issue(code: str, message: str) -> None:
         issues.append(ValidationIssue("/target/refresh", code, message))
 
-    if target["layer"] != "gold" or target["write_mode"] != "overwrite":
-        issue("refresh_contract", "window_replace requires a Gold target with write_mode overwrite")
+    strategy = refresh.get("strategy")
+    if strategy == "window_replace":
+        if target["layer"] != "gold" or target["write_mode"] != "overwrite":
+            issue(
+                "refresh_contract",
+                "window_replace requires a Gold target with write_mode overwrite",
+            )
+        output_schema = _mapping(target.get("output_schema"))
+        columns = output_schema.get("columns") if output_schema else None
+        declared = {
+            str(column["name"]): str(column["type"])
+            for column in (columns if isinstance(columns, Sequence) else ())
+            if isinstance(column, Mapping)
+        }
+        if declared.get(str(refresh["column"])) not in {"date", "timestamp"}:
+            issue(
+                "refresh_column_invalid",
+                "the window column must be a date or timestamp column "
+                "in target.output_schema",
+            )
+    elif strategy == "materialized_view":
+        if target["layer"] != "gold" or target["write_mode"] != "managed":
+            issue(
+                "refresh_contract",
+                "materialized_view requires a Gold target with write_mode managed",
+            )
+        if _mapping(target.get("output_schema")) is None:
+            issue(
+                "materialized_view_schema_required",
+                "materialized_view processing requires target.output_schema",
+            )
+        if target.get("partition_by") or target.get("cluster_by"):
+            issue(
+                "materialized_view_layout_unsupported",
+                "materialized_view targets cannot declare partition_by or cluster_by",
+            )
+        if target.get("key_validation") is not None:
+            issue(
+                "materialized_view_key_validation_unsupported",
+                "materialized_view targets cannot declare merge key validation",
+            )
+        if target["schema_evolution"] != "strict":
+            issue(
+                "materialized_view_schema_evolution",
+                "materialized_view targets require strict schema_evolution",
+            )
+        load = _mapping(document.get("load"))
+        primary_key = load.get("primary_key") if load else None
+        if isinstance(primary_key, Sequence) and len(primary_key) != 0:
+            issue(
+                "materialized_view_primary_key_unsupported",
+                "materialized_view targets must declare an empty load.primary_key",
+            )
     if target.get("history") is not None:
-        issue("refresh_history_unsupported", "window_replace cannot be combined with SCD2 history")
-    output_schema = _mapping(target.get("output_schema"))
-    columns = output_schema.get("columns") if output_schema else None
-    declared = {
-        str(column["name"]): str(column["type"])
-        for column in (columns if isinstance(columns, Sequence) else ())
-        if isinstance(column, Mapping)
-    }
-    if declared.get(str(refresh["column"])) not in {"date", "timestamp"}:
         issue(
-            "refresh_column_invalid",
-            "the window column must be a date or timestamp column in target.output_schema",
+            "refresh_history_unsupported",
+            "Gold refresh strategies cannot be combined with SCD2 history",
         )
     rules = document.get("quality_rules")
     if isinstance(rules, Sequence) and any(
@@ -524,6 +566,16 @@ class MetadataValidator:
                     "overwrite requires an explicit replacement scope (target.refresh)",
                 )
             )
+        if target["write_mode"] == "managed" and (
+            refresh is None or refresh.get("strategy") != "materialized_view"
+        ):
+            issues.append(
+                ValidationIssue(
+                    "/target/write_mode",
+                    "managed_write_requires_materialized_view",
+                    "managed writes require target.refresh.strategy materialized_view",
+                )
+            )
         if refresh is not None:
             issues.extend(_refresh_issues(target, document))
 
@@ -596,6 +648,26 @@ class MetadataValidator:
                         "/target/output_schema/columns",
                         "column_roles_require_merge",
                         "business key and SCD roles require target write_mode merge",
+                    )
+                )
+            if target["write_mode"] == "managed" and any(
+                role != "operational" for role in roles
+            ):
+                issues.append(
+                    ValidationIssue(
+                        "/target/output_schema/columns",
+                        "materialized_view_column_roles_unsupported",
+                        "materialized_view schemas support only operational column roles",
+                    )
+                )
+            if target["write_mode"] == "managed" and any(
+                column.get("source", True) is False for column in columns
+            ):
+                issues.append(
+                    ValidationIssue(
+                        "/target/output_schema/columns",
+                        "materialized_view_generated_column_unsupported",
+                        "materialized_view output columns must be supplied by the SQL model",
                     )
                 )
         history = _mapping(target.get("history"))

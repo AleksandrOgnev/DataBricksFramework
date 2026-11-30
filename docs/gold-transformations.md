@@ -291,13 +291,80 @@ covered rejection of an empty result and of a key moving into the window,
 and the run-log metrics (2 inserted, 2 deleted). Auto-compaction may add an
 `OPTIMIZE` commit after the write; it changes no rows.
 
+## Refresh strategy: materialized views
+
+`materialized_view` delegates target creation and refresh to Databricks while
+keeping the model, lineage, quality gate, and run log in the framework:
+
+```json
+"target": {
+  "write_mode": "managed",
+  "refresh": {
+    "strategy": "materialized_view",
+    "policy": "incremental"
+  },
+  "output_schema": {
+    "columns": [
+      {"name": "order_date", "type": "date", "nullable": true, "role": "operational"},
+      {"name": "revenue", "type": "decimal(18,2)", "nullable": true, "role": "operational"},
+      {"name": "order_count", "type": "long", "nullable": false, "role": "operational"}
+    ]
+  }
+}
+```
+
+See
+[orders-gold-materialized.json](../config/metadata/examples/orders-gold-materialized.json)
+and [orders_daily_summary.sql](../sql_models/gold/orders_daily_summary.sql).
+The aggregate has no merge key. Every output column uses the `operational`
+role; primary/business/SCD roles, target history, partitioning, and clustering
+are rejected because Databricks manages the materialized-view target.
+
+The generated Spark Python task path remains unchanged. A load-group Gold task resolves the
+metadata through the environment, validates the model result against the
+output schema, applies `fail` or `warn` quality rules, and then issues
+`CREATE OR REFRESH MATERIALIZED VIEW`. Declared source aliases become CTEs
+bound to resolved three-part Unity Catalog names in the persistent definition.
+They cannot be redefined by the SQL model, and direct undeclared three-part
+references are rejected so the persistent definition cannot bypass lineage.
+
+Refresh policy:
+
+- `auto` (the default) allows Databricks to choose incremental or full
+  recomputation based on cost and query support.
+- `incremental` emits `REFRESH POLICY INCREMENTAL`; unsupported refreshes fail
+  instead of silently performing a full recompute.
+
+Incremental support is query- and source-dependent. Delta sources should use
+row tracking and deletion vectors for supported change detection; Databricks
+requires serverless compute for incremental MV refresh. A materialized view is
+not a substitute for the `window_replace` strategy when the upstream repeatedly
+overwrites a moving window, because the rewritten rows appear as changes to
+the MV. In that case use `replaceWhere` directly.
+
+Quality currently runs on the model result before the MV command, preserving
+the framework's fail-before-write behavior. This performs additional model
+work, and quarantine is deliberately unsupported. Warn/fail outcomes are
+recorded before refresh; a failed gate leaves the MV unchanged. The existing
+task runner captures target Delta versions and records the MV lifecycle
+action, duration, quality status, and any recognized Delta write metrics.
+
+The opt-in
+[databricks_materialized_view_integration.py](../tests/databricks_materialized_view_integration.py)
+creates isolated Delta and MV objects on `DB_DEV`, verifies an initial create,
+updates the source, verifies a second strict incremental refresh, and drops
+its objects. On 2026-11-29 it passed on Serverless `DB_DEV`. The test token
+was `1255509cb42442558716235cb5ad5245`; all UUID-scoped objects were dropped.
+The root Bundle was then strictly validated and deployed to `dev`, with
+0 resource changes and 3 unchanged jobs.
+
 ## Future extensions
 
-Other refresh strategies, incrementally refreshed materialized views and
-changed-key recompute for SCD2, are not implemented yet.
+Changed-key recompute for SCD2 and post-refresh quality sampling are not
+implemented yet.
 
-The implementation intentionally does not yet execute dependencies, resolve
-environment-specific input mappings, refresh materialized views, or support
-Gold incremental processing. Those responsibilities require the pipeline
-orchestrator and control-plane run state.
+The standalone processor does not execute dependencies. The load-group
+orchestrator runs its inferred and explicit dependencies first. Gold
+row-level incremental processing and changed-key SCD2 recomputation are still
+separate future concerns.
 

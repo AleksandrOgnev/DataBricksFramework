@@ -91,10 +91,13 @@ duplicating them. A retry with a *new* run ID adds new rows.
 Quarantine is rejected for writes that delete or expire target rows missing
 from the input, because quarantined keys would be treated as deletions. This
 covers Gold SCD2 with `delete_policy` `expire` or `fail`, and Silver
-`full_snapshot` with `delete_policy: propagate` on an existing target. SCD2 with
-`ignore`, keyed merges, and Silver `delta_cdf` and `hash` propagation are
-allowed, because their deletes come from the change feed or an anti-join against
-the source rather than from the gated rows.
+`full_snapshot` with `delete_policy: propagate` on an existing target. Gold
+`materialized_view` refresh rejects quarantine too: Databricks owns the target
+write, so the framework cannot divert rows while preserving exact MV semantics.
+Its supported `warn` and `fail` rules run against the model result before
+creation or refresh. SCD2 with `ignore`, keyed merges, and Silver `delta_cdf`
+and `hash` propagation allow quarantine, because their deletes come from the
+change feed or an anti-join rather than from the gated rows.
 
 Quarantined rows can contain sensitive source data. The quarantine table
 inherits the target schema's Unity Catalog permissions: grant access and set

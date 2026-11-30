@@ -10,6 +10,10 @@ from pathlib import Path
 from typing import Any, Protocol, cast
 
 from databricks_metadata_etl.framework.bronze import DeltaMergeSink
+from databricks_metadata_etl.framework.materialized_view import (
+    MaterializedViewSink,
+    materialized_view_statement,
+)
 from databricks_metadata_etl.framework.quality import (
     QualityEngine,
     QualityRuleResult,
@@ -108,12 +112,16 @@ class GoldProcessor:
         scd2_sink: Scd2MergeSink | None = None,
         quality: QualityEngine | None = None,
         window_sink: WindowReplaceSink | None = None,
+        materialized_view_sink: MaterializedViewSink | None = None,
     ) -> None:
         self._sql_models = sql_models
         self._sink = sink or DeltaMergeSink()
         self._scd2_sink = scd2_sink or Scd2MergeSink()
         self._quality = quality
         self._window_sink = window_sink or WindowReplaceSink()
+        self._materialized_view_sink = (
+            materialized_view_sink or MaterializedViewSink()
+        )
 
     def process(
         self,
@@ -125,18 +133,25 @@ class GoldProcessor:
         window_start: date | None = None,
     ) -> GoldResult:
         refresh = window_config(definition)
-        windowed = refresh is not None and refresh.get("strategy") == "window_replace"
+        strategy = refresh.get("strategy") if refresh is not None else None
+        windowed = strategy == "window_replace"
+        materialized = strategy == "materialized_view"
+        managed_mode = "managed" if materialized else (
+            "overwrite" if windowed else "merge"
+        )
+        keyed = not materialized
         if (
             not definition.enabled
             or definition.source_type != "delta"
             or definition.target_layer != "gold"
             or definition.load_mode != "full"
-            or definition.write_mode != ("overwrite" if windowed else "merge")
-            or not definition.primary_key
+            or definition.write_mode != managed_mode
+            or (keyed and not definition.primary_key)
         ):
             raise GoldProcessingError(
                 "Gold SQL models require an enabled full Delta-to-Gold keyed merge, "
-                "or overwrite with a window_replace refresh"
+                "an overwrite with a window_replace refresh, or a managed "
+                "materialized view"
             )
         if definition.dependencies:
             raise GoldProcessingError("Gold does not execute dependencies")
@@ -199,25 +214,34 @@ class GoldProcessor:
             bound_arguments[WINDOW_START_ARGUMENT] = window.start
 
         model = self._sql_models.load(code_ref)
-        dataframe = spark.sql(model, bound_arguments)
-        validate_output_schema(cast(ContractDataFrame, dataframe), definition)
         target = (
             f"{definition.target_catalog}.{definition.target_schema}."
             f"{definition.target_table}"
         )
+        if materialized:
+            materialized_view_statement(
+                target,
+                model,
+                table_inputs,
+                str(refresh.get("policy", "auto")) if refresh is not None else "auto",
+            )
+        dataframe = spark.sql(model, bound_arguments)
+        validate_output_schema(cast(ContractDataFrame, dataframe), definition)
         target_metadata = definition.document["target"]
         history = (
             target_metadata.get("history")
             if isinstance(target_metadata, Mapping)
             else None
         )
+        if materialized and history is not None:
+            raise GoldProcessingError("materialized views cannot use SCD2 history")
         if history is not None and effective_at is None:
             raise GoldProcessingError(
                 "SCD2 Gold models require an effective_at timestamp"
             )
         # Quarantined keys would look like deletions to an SCD2 expire/fail policy,
         # and would be removed from a replaced window.
-        allow_quarantine = window is None and (history is None or (
+        allow_quarantine = not materialized and window is None and (history is None or (
             isinstance(history, Mapping) and history.get("delete_policy") == "ignore"
         ))
         outcome = apply_quality_gate(
@@ -225,7 +249,16 @@ class GoldProcessor:
             allow_quarantine=allow_quarantine,
         )
         dataframe = cast(GoldDataFrame, outcome.dataframe)
-        if history is not None:
+        if materialized:
+            self._validate_target_schema(spark, target, dataframe)
+            action = self._materialized_view_sink.write(
+                cast(Any, spark),
+                definition,
+                model,
+                table_inputs,
+                bound_arguments,
+            )
+        elif history is not None:
             action = self._scd2_sink.write(
                 cast(Scd2SparkSession, spark),
                 dataframe,

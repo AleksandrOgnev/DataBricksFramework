@@ -144,6 +144,17 @@ def test_generated_job_skips_only_dependents_and_deploys_triggers_paused():
     assert trigger["trigger"]["pause_status"] == "PAUSED"
 
 
+def test_materialized_view_uses_normal_generated_python_task():
+    test_group = group("orders_daily_materialized")
+    tasks = build_graph(test_group, DEFINITIONS)
+    document = generate_job(test_group, tasks, [DEV], LAYOUT)
+
+    task = document["resources"]["jobs"]["load_group_test_group"]["tasks"][0]
+    assert tasks[0].external_inputs == ("example_catalog.silver.orders",)
+    assert task["spark_python_task"]["python_file"] == "../../jobs/run_pipeline.py"
+    assert "--definition-path" in task["spark_python_task"]["parameters"]
+
+
 def test_committed_generated_jobs_are_current():
     outputs, _ = generate_all(LAYOUT)
 

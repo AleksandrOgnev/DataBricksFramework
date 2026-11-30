@@ -8,7 +8,7 @@ from typing import Literal, cast
 LoadMode = Literal["full", "incremental", "cdc"]
 SourceType = Literal["csv", "json", "parquet", "delta", "jdbc", "api"]
 MedallionLayer = Literal["bronze", "silver", "gold"]
-WriteMode = Literal["append", "overwrite", "merge"]
+WriteMode = Literal["append", "overwrite", "merge", "managed"]
 IngestionMode = Literal["batch", "autoloader"]
 
 

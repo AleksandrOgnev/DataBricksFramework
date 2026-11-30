@@ -78,7 +78,7 @@ succeed. Delta transactions across multiple tables are not assumed atomic.
 | `metadata_schema_version` | Version of the definition shape. | Required; migrations must be explicit. |
 | `pipeline` | Stable identity, semantic version, owner, enablement, and dependency IDs. | IDs are stable lowercase identifiers; dependencies are unique and acyclic. |
 | `source` | Connector type, non-secret connection reference, object/path, and format options. | Secret values are prohibited. The connection reference resolves through approved identity/secret management. |
-| `target` | Unity Catalog location, Delta format, layer, write mode, schema evolution, and partition intent. | Target identifiers and permissions are validated before execution; merge requires keys. |
+| `target` | Unity Catalog location, Delta format, layer, write mode, schema evolution, layout, and Gold refresh strategy. | Target identifiers and permissions are validated before execution. Merge requires keys; `window_replace` requires overwrite; `materialized_view` requires managed mode, strict schema evolution, and an operational-only output contract. |
 | `load` | Full, incremental, or CDC semantics, keys, watermark, source CDC contract, and per-pipeline change-detection strategy. | Incremental requires a typed watermark or explicit `change_detection`; CDF requires a Delta source and delete policy. Full load must not silently append on every retry. Silver strategies: `delta_cdf`, `watermark`, `batch_sequence`, `hash`, and `full_snapshot`. Snapshot strategies that reconcile deletes require an explicit `delete_policy`. See [silver-transformations.md](./silver-transformations.md). |
 | `transformations` | Ordered, typed operations assigned to Silver or Gold. | Operation-specific parameters and source/target field references are checked against the operation registry. Gold `sql_model` operations reference an allowlisted reviewed SQL file rather than embedding SQL in metadata. See [gold-transformations.md](./gold-transformations.md). |
 | `quality_rules` | Typed checks, columns, severity, action, threshold, and rule-specific parameters. | Threshold is a fraction in `[0, 1]`; supported rule/action combinations are checked by the framework. |
@@ -99,6 +99,8 @@ Phase 3 metadata validator should reject at least:
 - merge without a non-empty primary key, or duplicate target key definitions;
 - overwrite without an explicitly approved replacement scope and safe
   idempotency policy;
+- a managed target without `refresh.strategy: materialized_view`, or a
+  materialized view with merge/SCD2 roles, layout settings, or quarantine;
 - missing transformation columns and invalid stage ordering;
 - incompatible quality rule parameters, severity/action combinations, or
   missing referential-integrity dependencies;

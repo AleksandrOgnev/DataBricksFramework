@@ -264,3 +264,82 @@ def test_scd2_merge_sql_is_generated_from_roles(tmp_path):
     assert "'expire'" in merge
     assert "'insert'" in merge
     assert "sha2(concat(to_json(struct(s.`customer_id`))" in merge
+
+
+def materialized_document():
+    document = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    document["target"]["write_mode"] = "managed"
+    document["target"]["refresh"] = {
+        "strategy": "materialized_view",
+        "policy": "incremental",
+    }
+    for column in document["target"]["output_schema"]["columns"]:
+        column["role"] = "operational"
+    document["load"]["primary_key"] = []
+    return document
+
+
+def test_materialized_view_does_not_require_a_primary_key():
+    spark = FakeSpark()
+    sink = MaterializedSink()
+    result = GoldProcessor(
+        SqlModelRegistry(MODEL_ROOT, {MODEL_REF}),
+        materialized_view_sink=sink,
+    ).process(spark, definition(materialized_document()))
+
+    assert result.action == "materialized_view_created"
+    assert sink.calls[0][1] == {
+        "silver_customers": "example_catalog.silver.customers"
+    }
+    assert sink.calls[0][2] == {}
+
+
+class MaterializedSink:
+    def __init__(self):
+        self.calls = []
+
+    def write(self, spark, definition, model_sql, table_inputs, arguments):
+        self.calls.append((model_sql, dict(table_inputs), dict(arguments)))
+        return "materialized_view_created"
+
+
+class FailingQuality:
+    def apply(self, spark, dataframe, definition, run_id, *, allow_quarantine=True):
+        assert allow_quarantine is False
+        raise RuntimeError("quality rejected")
+
+
+def test_materialized_view_quality_gate_runs_before_refresh():
+    document = materialized_document()
+    document["quality_rules"] = [{
+        "id": "customer_id_required", "stage": "gold", "type": "not_null",
+        "columns": ["customer_id"], "severity": "error", "action": "fail",
+        "threshold": 0.0, "parameters": {},
+    }]
+    sink = MaterializedSink()
+
+    with pytest.raises(RuntimeError, match="quality rejected"):
+        GoldProcessor(
+            SqlModelRegistry(MODEL_ROOT, {MODEL_REF}),
+            quality=FailingQuality(),
+            materialized_view_sink=sink,
+        ).process(FakeSpark(), definition(document), run_id="run-1")
+    assert sink.calls == []
+
+
+def test_materialized_view_rejects_direct_table_reference_before_model_execution(
+    tmp_path,
+):
+    document = materialized_document()
+    document["transformations"][0]["code_ref"] = "direct.sql"
+    (tmp_path / "direct.sql").write_text(
+        "SELECT * FROM example_catalog.silver.customers",
+        encoding="utf-8",
+    )
+    spark = FakeSpark()
+
+    with pytest.raises(GoldProcessingError, match="declare model inputs"):
+        GoldProcessor(
+            SqlModelRegistry(tmp_path, {"direct.sql"})
+        ).process(spark, definition(document, allowed_refs={"direct.sql"}))
+    assert spark.models == []
