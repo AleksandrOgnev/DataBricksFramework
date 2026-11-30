@@ -42,6 +42,22 @@ next step depends on deployment and governance decisions:
 Do not implement or run a deployment workflow until the target hosts, identity
 model, environment names, and authorized approvers are confirmed.
 
+Approved decisions as of 2026-11-30:
+
+- Deployment authority: GitHub Actions.
+- Authentication direction: GitHub OIDC with Azure/Databricks federation.
+- Production trigger: manual workflow dispatch with protected environment
+  approval.
+- Static Databricks tokens are not approved.
+
+Still required from the deployment owner:
+
+- staging Bundle target name and workspace host;
+- production Bundle target name and workspace host;
+- protected GitHub environment names and authorized production approvers;
+- the concrete Azure/Databricks OIDC client or application ID references and
+  GitHub environment-secret/variable names.
+
 Keep live deployments approval-gated. The committed CI workflow intentionally
 does not contain Databricks credentials or perform workspace mutations.
 
