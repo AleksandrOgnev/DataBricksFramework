@@ -2,8 +2,8 @@
 
 ## Current checkpoint
 
-- Latest completed increment: referential-integrity quality rules.
-- Commit: `96a9b02` (`Add referential integrity quality rules`).
+- Latest completed increment: changed-key Gold SCD2 recomputation.
+- Commit: `5eecbd3` (`Add changed-key SCD2 refresh scope`).
 - Working tree should be clean before continuing.
 
 ## Verified
@@ -15,7 +15,7 @@
 - `uv run python -m mypy databricks_metadata_etl jobs`
   - Passed for 32 source files.
 - `uv run pytest`
-  - 231 tests passed after referential-integrity support.
+  - 234 tests passed after changed-key SCD2 support.
 - Generated load-group job files are current.
 - `.github/workflows/ci.yml` parses as YAML and its command sequence passes
   locally.
@@ -24,32 +24,38 @@
 - The opt-in live materialized-view harness is documented and previously passed
   on `DB_DEV`; it has not been rerun from this handoff checkpoint.
 
-## Next increment: changed-key Gold SCD2 recomputation
+## Next increment: protected staging/production promotion
 
-Implement a safe changed-key SCD2 strategy without assuming changed rows can be
-recomputed from unrelated current target state:
+The local framework roadmap is complete through changed-key recomputation. The
+next step depends on deployment and governance decisions:
 
-1. Inspect `framework/scd2.py`, `framework/gold.py`, target history metadata,
-   and the current window/full recompute behavior.
-2. Define the refresh input contract for identifying changed business keys.
-3. Keep target version/effective-time behavior deterministic and reject
-   ambiguous same-key changes.
-4. Preserve `delete_policy` semantics and quality fail-before-write behavior.
-5. Add SQL-generation and processor tests, then an opt-in live harness.
+1. Confirm GitHub Actions is the deployment authority and select protected
+   GitHub environment names for staging and production.
+2. Add `staging` and `prod` Databricks Bundle targets, hosts, approved
+   environment mappings, and non-secret Bundle variable names.
+3. Configure OIDC/workload identity or another approved short-lived
+   authentication method; do not add static Databricks tokens.
+4. Add a manually dispatched or release-gated workflow that validates first and
+   deploys only the selected target.
+5. Require explicit human approval for production and document rollback.
+
+Do not implement or run a deployment workflow until the target hosts, identity
+model, environment names, and authorized approvers are confirmed.
 
 Keep live deployments approval-gated. The committed CI workflow intentionally
 does not contain Databricks credentials or perform workspace mutations.
 
 ## Subsequent roadmap
 
-1. Add protected staging/production promotion and operational notifications.
+1. Add operational notifications after a deployment authority is selected.
 2. Add production-hardening decisions for identities, retention, control-table
    publication, and support ownership.
 
 ## Continuation checklist
 
 1. Run `git status --short` and confirm the repository is clean.
-2. Start the changed-key Gold SCD2 increment above.
-3. Commit the implementation, tests, and directly related documentation.
+2. Resolve the promotion decisions above.
+3. Implement and commit the deployment workflow and Bundle targets without
+   connecting to or changing a live workspace during review.
 4. Update this file with the new commit and verified commands before moving to
    the next increment.
