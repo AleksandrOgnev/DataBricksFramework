@@ -3,7 +3,10 @@
 ## Current checkpoint
 
 - Latest completed increment: post-refresh materialized-view quality.
-- Commit: `8d32db7` (`Add materialized view post-refresh quality`).
+- Feature commit: `8d32db7` (`Add materialized view post-refresh quality`).
+- Latest checkpoint commit: `0833110` (`Update post-refresh handoff checkpoint`).
+- Branch `main` is synchronized with
+  `https://github.com/AleksandrOgnev/DataBricksFramework.git`.
 - Working tree should be clean before continuing.
 
 ## Verified
