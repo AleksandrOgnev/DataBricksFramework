@@ -5,6 +5,11 @@
 The Silver processor applies metadata-defined transformations in order and
 creates or merges a Silver Delta table by primary key. The development Job is
 separate from the Bronze Job and is not automatically triggered after Bronze.
+Every supported Silver path evaluates declared quality rules before target
+mutations and, for stateful strategies, before progress completion. A failed
+gate leaves CDF, watermark, and batch-sequence checkpoints uncommitted.
+Full-snapshot reconciliation rejects quarantine because diverted rows would
+otherwise be interpreted as source deletions.
 
 Each table selects its change strategy in `load.change_detection`, so tables
 can use different approaches. The Silver implementation supports

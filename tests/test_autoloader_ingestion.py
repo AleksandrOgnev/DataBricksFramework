@@ -9,6 +9,10 @@ from typing import Any
 import pytest
 
 from databricks_metadata_etl.framework.autoloader import AutoLoaderBronzeProcessor
+from databricks_metadata_etl.framework.quality import (
+    QualityOutcome,
+    QualityRuleResult,
+)
 from databricks_metadata_etl.framework.sources import AutoLoaderSourceConnector
 from databricks_metadata_etl.metadata import (
     BronzeProcessingError,
@@ -153,6 +157,47 @@ class RecordingSink:
         return "created" if len(self.writes) == 1 else "merged"
 
 
+class RecordingQuality:
+    def __init__(self) -> None:
+        self.applied: list[tuple[bool, bool]] = []
+        self.recorded: tuple[object, ...] | None = None
+
+    def apply(
+        self,
+        spark: object,
+        dataframe: FakeBatch,
+        definition: object,
+        run_id: str,
+        *,
+        allow_quarantine: bool = True,
+        record_results: bool = True,
+    ) -> QualityOutcome:
+        self.applied.append((allow_quarantine, record_results))
+        result = QualityRuleResult(
+            "customer_id_present",
+            "bronze",
+            "not_null",
+            "warning",
+            "warn",
+            "passed",
+            1,
+            0,
+            0.0,
+            0.0,
+            "passed",
+        )
+        return QualityOutcome(dataframe, (result,), 0)
+
+    def record(
+        self,
+        spark: object,
+        definition: object,
+        run_id: str,
+        results: tuple[QualityRuleResult, ...],
+    ) -> None:
+        self.recorded = (spark, definition, run_id, results)
+
+
 class FakeStreamReader:
     def __init__(self) -> None:
         self.format_name: str | None = None
@@ -243,6 +288,65 @@ def test_autoloader_merges_nonempty_micro_batches_with_provenance(
         "checkpointLocation": "/Volumes/dev/checkpoint"
     }
     assert stream.writeStream.trigger_options == {"availableNow": True}
+
+
+def test_autoloader_aggregates_quality_after_all_micro_batches(tmp_path: Path) -> None:
+    rule = {
+        "id": "customer_id_present",
+        "stage": "bronze",
+        "type": "not_null",
+        "columns": ["customer_id"],
+        "severity": "warning",
+        "action": "warn",
+        "threshold": 0.0,
+        "parameters": {},
+    }
+    definition = _definition(tmp_path, quality_rules=[rule])
+    quality = RecordingQuality()
+    sink = RecordingSink()
+    processor = AutoLoaderBronzeProcessor(
+        connector=FakeConnector(
+            FakeStream([
+                (FakeBatch(["customer_id", "updated_at"]), 0),
+                (FakeBatch(["customer_id", "updated_at"]), 1),
+            ])
+        ),
+        sink=sink,
+        quality=quality,
+    )
+
+    result = processor.process(
+        FakeSpark(),
+        definition,
+        "run-1",
+        checkpoint_location="/Volumes/dev/checkpoint",
+        schema_location="/Volumes/dev/schema",
+    )
+
+    assert quality.applied == [(False, False), (False, False)]
+    assert quality.recorded is not None
+    assert len(result.quality) == 1
+    assert (result.quality[0].rows_checked, result.quality[0].rows_failed) == (2, 0)
+
+
+def test_autoloader_rejects_quarantine_metadata(tmp_path: Path) -> None:
+    rule = {
+        "id": "customer_id_present",
+        "stage": "bronze",
+        "type": "not_null",
+        "columns": ["customer_id"],
+        "severity": "error",
+        "action": "quarantine",
+        "threshold": 0.0,
+        "parameters": {},
+    }
+
+    with pytest.raises(MetadataValidationError) as error:
+        _definition(tmp_path, quality_rules=[rule])
+
+    assert "autoloader_quarantine_unsupported" in {
+        issue.code for issue in error.value.issues
+    }
 
 
 def test_autoloader_rejects_disabled_definition(tmp_path: Path) -> None:

@@ -4,7 +4,9 @@
 
 Implemented: metadata-selected CSV reading, Bronze provenance columns, and
 Delta create-or-merge behavior for full loads and caller-selected incremental
-batches. Incremental watermark selection and persistence are not implemented.
+batches. Quality gates can run before ordered-batch and Auto Loader writes.
+Incremental progress for caller-selected batches is stored in a dedicated
+control table; the caller still supplies the ordered batch ID and sequence.
 
 ### Non-production workspace validation status
 
@@ -177,8 +179,11 @@ CSV batch ingestion and must use a dedicated target.
 
 Auto Loader definitions require `load.ingestion: "autoloader"`, incremental
 mode, a non-empty primary key, a watermark, `merge` write mode, strict schema
-evolution, and an empty transformations/quality-rules list. The framework
-rejects NULL watermarks and duplicate keys within a micro-batch. For matching
+evolution, and no transformations. `warn` and `fail` quality rules are
+supported; quarantine is rejected because one available-now query may contain
+multiple micro-batches and cannot safely replace the complete run's
+quarantine set one batch at a time. The framework rejects NULL watermarks and
+duplicate keys within a micro-batch. For matching
 keys, a row is updated only when its data differs and its watermark is greater
 than or equal to the existing Bronze watermark. Framework provenance, including
 the source file name and modification time, is not compared, so an unchanged

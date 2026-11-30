@@ -5,12 +5,12 @@
 Implemented: metadata-driven `not_null`, `unique`, and `accepted_values` rules
 with `warn`, `fail`, and `quarantine` actions, recorded in
 `pipeline_quality_results`. The engine runs in `BronzeProcessor`, the Silver
-`load.mode: full` pinned-snapshot path, and `GoldProcessor`.
+full-load and change-detection paths, Auto Loader Bronze micro-batches, and
+`GoldProcessor`.
 
-Not yet implemented: `referential_integrity` and `custom` rules, and quality
-on the Silver change-detection strategies (`delta_cdf`, `watermark`,
-`batch_sequence`, `hash`, `full_snapshot`), the ordered-batch Bronze Job, and
-Auto Loader. Those paths still reject definitions that declare rules.
+Not yet implemented: `referential_integrity` and `custom` rules. Auto Loader
+supports `warn` and `fail`, but rejects `quarantine` because a quarantine
+`replaceWhere` per micro-batch cannot preserve the complete run result.
 
 On 2026-11-28, [databricks_quality_integration.py](../tests/databricks_quality_integration.py)
 passed on Serverless `DB_DEV` against a Gold keyed merge. It checked the
@@ -102,6 +102,14 @@ change feed or an anti-join rather than from the gated rows.
 Quarantined rows can contain sensitive source data. The quarantine table
 inherits the target schema's Unity Catalog permissions: grant access and set
 retention deliberately, and assign an owner to triage it.
+
+Auto Loader evaluates each non-empty micro-batch before its guarded merge.
+Successful per-batch counts are aggregated after the available-now query and
+recorded once as the run-level quality outcome. A failed rule is recorded
+immediately and aborts the stream before that micro-batch target write.
+Ordered-batch Bronze and Auto Loader Jobs accept an optional
+`quality_results_table`; the generated load-group runner always configures the
+environment's control table.
 
 ## Results table
 

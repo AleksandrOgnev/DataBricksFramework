@@ -14,6 +14,12 @@ from databricks_metadata_etl.framework.bronze import (
     _quote_identifier,
     _sql_string,
 )
+from databricks_metadata_etl.framework.quality import (
+    QualityEngine,
+    QualityRuleResult,
+    aggregate_quality_results,
+    apply_quality_gate,
+)
 from databricks_metadata_etl.framework.sources import (
     AutoLoaderSourceConnector,
     declared_columns,
@@ -63,6 +69,7 @@ class AutoLoaderResult:
     source_id: str
     target_table: str
     rows_written: int
+    quality: tuple[QualityRuleResult, ...] = ()
 
 
 class AutoLoaderBronzeProcessor:
@@ -72,9 +79,11 @@ class AutoLoaderBronzeProcessor:
         self,
         connector: AutoLoaderSourceConnector | None = None,
         sink: DeltaBronzeSink | None = None,
+        quality: QualityEngine | None = None,
     ) -> None:
         self._connector = connector or AutoLoaderSourceConnector()
         self._sink = sink or DeltaBronzeSink()
+        self._quality = quality
 
     def process(
         self,
@@ -88,6 +97,8 @@ class AutoLoaderBronzeProcessor:
         """Run one available-now query and merge its micro-batches safely."""
         self._validate(definition, run_id, checkpoint_location, schema_location)
         stream = self._connector.read(spark, definition, schema_location)
+        batch_quality: list[tuple[QualityRuleResult, ...]] = []
+
         def process_batch(batch: DataFrameLike, epoch_id: int) -> None:
             row_count = batch.count()
             if row_count == 0:
@@ -146,9 +157,19 @@ class AutoLoaderBronzeProcessor:
                 "_metadata.file_modification_time AS "
                 "`_ingest_file_modification_time`",
             )
+            outcome = apply_quality_gate(
+                self._quality,
+                cast(Any, spark),
+                cast(Any, enriched),
+                definition,
+                run_id,
+                allow_quarantine=False,
+                record_results=False,
+            )
+            batch_quality.append(outcome.results)
             self._sink.write_guarded(
                 spark,
-                enriched,
+                cast(DataFrameLike, outcome.dataframe),
                 definition,
                 watermark_column=watermark,
             )
@@ -176,6 +197,9 @@ class AutoLoaderBronzeProcessor:
             rows_written = spark.table(target).filter(
                 f"{_quote_identifier('_ingest_run_id')} = {_sql_string(run_id)}"
             ).count()
+        quality = aggregate_quality_results(definition, batch_quality)
+        if self._quality is not None and quality:
+            self._quality.record(cast(Any, spark), definition, run_id, quality)
         logger.info(
             "Completed Auto Loader pipeline %s: %s rows written",
             definition.pipeline_id,
@@ -186,6 +210,7 @@ class AutoLoaderBronzeProcessor:
             definition.source_id,
             target,
             rows_written,
+            quality,
         )
 
     @staticmethod
@@ -216,11 +241,10 @@ class AutoLoaderBronzeProcessor:
         if (
             definition.dependencies
             or definition.document["transformations"]
-            or definition.document["quality_rules"]
         ):
             raise UnsupportedLoadConfigurationError(
                 "Auto Loader Bronze does not execute dependencies, "
-                "transformations, or quality rules"
+                "or transformations"
             )
         if not isinstance(target, Mapping):
             raise BronzeProcessingError("target metadata is invalid")

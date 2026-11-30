@@ -268,6 +268,36 @@ def evaluate_rule(rule: QualityRule, rows_checked: int, rows_failed: int) -> Qua
     )
 
 
+def aggregate_quality_results(
+    definition: PipelineDefinition,
+    batch_results: Sequence[Sequence[QualityRuleResult]],
+) -> tuple[QualityRuleResult, ...]:
+    """Combine per-batch outcomes into one run-level result per rule."""
+    rules = quality_rules(definition)
+    if not rules:
+        return ()
+    if not batch_results:
+        return ()
+    expected = {rule.rule_id for rule in rules}
+    grouped: dict[str, list[QualityRuleResult]] = {rule.rule_id: [] for rule in rules}
+    for results in batch_results:
+        observed = {result.rule_id for result in results}
+        if observed != expected:
+            raise QualityConfigurationError(
+                "quality batch results do not match the definition's rule set"
+            )
+        for result in results:
+            grouped[result.rule_id].append(result)
+    return tuple(
+        evaluate_rule(
+            rule,
+            sum(result.rows_checked for result in grouped[rule.rule_id]),
+            sum(result.rows_failed for result in grouped[rule.rule_id]),
+        )
+        for rule in rules
+    )
+
+
 class QualityEngine:
     """Evaluate a definition's quality rules and route rows by outcome."""
 
@@ -287,6 +317,7 @@ class QualityEngine:
         run_id: str,
         *,
         allow_quarantine: bool = True,
+        record_results: bool = True,
     ) -> QualityOutcome:
         rules = quality_rules(definition)
         if not rules:
@@ -375,12 +406,23 @@ class QualityEngine:
             self._quarantine_sink.write(spark, quarantined, definition, run_id)
             quarantined_rows = _count(counts["_dq_quarantine_rows"])
             approved = flagged.filter(f"NOT ({any_failure})")
-        self._results_sink.write(spark, definition, run_id, results)
+        if record_results:
+            self.record(spark, definition, run_id, results)
         return QualityOutcome(
             approved.selectExpr(*(_q(column) for column in data_columns)),
             results,
             quarantined_rows,
         )
+
+    def record(
+        self,
+        spark: QualitySparkSession,
+        definition: PipelineDefinition,
+        run_id: str,
+        results: Sequence[QualityRuleResult],
+    ) -> None:
+        """Persist an evaluated outcome outside an individual write boundary."""
+        self._results_sink.write(spark, definition, run_id, results)
 
 
 def apply_quality_gate(
@@ -391,6 +433,7 @@ def apply_quality_gate(
     run_id: str | None,
     *,
     allow_quarantine: bool = True,
+    record_results: bool = True,
 ) -> QualityOutcome:
     """Run configured rules, failing closed when rules exist but cannot execute."""
     if not definition.document["quality_rules"]:
@@ -401,8 +444,15 @@ def apply_quality_gate(
         )
     if run_id is None:
         raise QualityConfigurationError("quality rules require a run_id")
+    if record_results:
+        return engine.apply(
+            spark, dataframe, definition, run_id,
+            allow_quarantine=allow_quarantine,
+        )
     return engine.apply(
-        spark, dataframe, definition, run_id, allow_quarantine=allow_quarantine
+        spark, dataframe, definition, run_id,
+        allow_quarantine=allow_quarantine,
+        record_results=False,
     )
 
 

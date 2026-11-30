@@ -414,12 +414,24 @@ class MetadataValidator:
                         "Bronze Auto Loader ingestion does not use Silver change detection",
                     )
                 )
-            if document["transformations"] or document["quality_rules"]:
+            if document["transformations"]:
                 issues.append(
                     ValidationIssue(
                         "/load/ingestion",
                         "autoloader_operations_unsupported",
-                        "Auto Loader Bronze ingestion does not execute transformations or quality rules",
+                        "Auto Loader Bronze ingestion does not execute transformations",
+                    )
+                )
+            if any(
+                isinstance(rule, Mapping) and rule.get("action") == "quarantine"
+                for rule in cast(Sequence[object], document["quality_rules"])
+            ):
+                issues.append(
+                    ValidationIssue(
+                        "/quality_rules",
+                        "autoloader_quarantine_unsupported",
+                        "Auto Loader quality does not support quarantine across "
+                        "checkpointed micro-batches; use fail or warn",
                     )
                 )
         change_detection = _mapping(load.get("change_detection"))

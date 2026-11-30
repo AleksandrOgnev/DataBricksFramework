@@ -8,6 +8,10 @@ from databricks_metadata_etl.framework.autoloader import (
     AutoLoaderBronzeProcessor,
     AutoLoaderResult,
 )
+from databricks_metadata_etl.framework.quality import (
+    DeltaQualityResultSink,
+    QualityEngine,
+)
 from databricks_metadata_etl.framework.sources import AutoLoaderSourceConnector
 from databricks_metadata_etl.framework.types import SparkSessionLike
 from databricks_metadata_etl.metadata import MetadataManager, PipelineDefinition
@@ -42,13 +46,19 @@ def run(
     target_schema: str,
     table: str,
     run_id: str,
+    quality_results_table: str = "",
 ) -> AutoLoaderResult:
     """Process currently available files using a checkpointed Auto Loader query."""
     definition = load_definition(
         schema_path, definition_path, catalog, target_schema, table
     )
     connector = AutoLoaderSourceConnector(path_resolver=lambda _: source_path)
-    return AutoLoaderBronzeProcessor(connector=connector).process(
+    quality = (
+        QualityEngine(DeltaQualityResultSink(quality_results_table))
+        if quality_results_table
+        else None
+    )
+    return AutoLoaderBronzeProcessor(connector=connector, quality=quality).process(
         spark,
         definition,
         run_id,
@@ -72,6 +82,7 @@ def main() -> None:
         "run-id",
     ):
         parser.add_argument(f"--{argument}", required=True)
+    parser.add_argument("--quality-results-table", default="")
     args = parser.parse_args()
 
     from pyspark.sql import SparkSession
@@ -87,6 +98,7 @@ def main() -> None:
         target_schema=args.target_schema,
         table=args.table,
         run_id=args.run_id,
+        quality_results_table=args.quality_results_table,
     )
     print(
         f"Bronze Auto Loader pipeline {result.pipeline_id}: "

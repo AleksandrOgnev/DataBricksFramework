@@ -14,6 +14,10 @@ from databricks_metadata_etl.framework.incremental import (
     SqlSession,
     run_ordered_batch,
 )
+from databricks_metadata_etl.framework.quality import (
+    DeltaQualityResultSink,
+    QualityEngine,
+)
 from databricks_metadata_etl.framework.sources import CsvSourceConnector, SourceConnectorFactory
 from databricks_metadata_etl.framework.types import SparkSessionLike
 from databricks_metadata_etl.metadata import MetadataManager, PipelineDefinition
@@ -40,10 +44,17 @@ def process_batch(
     source_path: str,
     run_id: str,
     batch_sequence: int | None = None,
+    quality_results_table: str = "",
 ) -> BronzeResult:
     connector = CsvSourceConnector(path_resolver=lambda _: source_path)
+    quality = (
+        QualityEngine(DeltaQualityResultSink(quality_results_table))
+        if quality_results_table
+        else None
+    )
     return BronzeProcessor(
-        connector_factory=SourceConnectorFactory({"csv": connector})
+        connector_factory=SourceConnectorFactory({"csv": connector}),
+        quality=quality,
     ).process(spark, definition, run_id, batch_sequence=batch_sequence)
 
 
@@ -57,10 +68,14 @@ def run_batch(
     target_schema: str,
     table: str,
     run_id: str,
+    quality_results_table: str = "",
 ) -> BronzeResult:
     """Validate an environment-resolved definition and process one CSV batch."""
     definition = load_definition(schema_path, definition_path, catalog, target_schema, table)
-    return process_batch(spark, definition, source_path, run_id)
+    return process_batch(
+        spark, definition, source_path, run_id,
+        quality_results_table=quality_results_table,
+    )
 
 
 def run_incremental_job(
@@ -77,6 +92,7 @@ def run_incremental_job(
     sequence: int,
     run_id: str,
     write_batch_sequence: bool = False,
+    quality_results_table: str = "",
 ) -> BronzeResult:
     """Run one batch with durable progress in a dedicated Delta table.
 
@@ -101,6 +117,7 @@ def run_incremental_job(
         process=lambda: process_batch(
             spark, definition, source_path, run_id,
             batch_sequence=sequence if write_batch_sequence else None,
+            quality_results_table=quality_results_table,
         ),
         source_path=source_path,
         batch_id=batch_id,
@@ -119,6 +136,7 @@ def main() -> None:
         parser.add_argument(f"--{argument}", required=True)
     parser.add_argument("--sequence", required=True, type=int)
     parser.add_argument("--write-batch-sequence", action="store_true")
+    parser.add_argument("--quality-results-table", default="")
     args = parser.parse_args()
 
     from pyspark.sql import SparkSession
@@ -136,6 +154,7 @@ def main() -> None:
         sequence=args.sequence,
         run_id=args.run_id,
         write_batch_sequence=args.write_batch_sequence,
+        quality_results_table=args.quality_results_table,
     )
     print(
         f"Bronze pipeline {result.pipeline_id}: {result.action} "

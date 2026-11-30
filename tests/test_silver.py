@@ -632,6 +632,27 @@ def test_watermark_null_values_fail_before_reading_rows():
     assert sink.dataframe is None
 
 
+def test_watermark_failed_quality_gate_keeps_checkpoint_uncommitted(monkeypatch):
+    from databricks_metadata_etl.metadata import DataQualityError
+
+    def failing_gate(
+        self, spark, dataframe, definition, run_id, *, allow_quarantine=True
+    ):
+        raise DataQualityError(("customer_name_not_null",))
+
+    monkeypatch.setattr(SilverProcessor, "_gate", failing_gate)
+    store = FakeWatermarkStore("integer")
+
+    with pytest.raises(DataQualityError):
+        SilverProcessor(FakeSink()).process(
+            FakeWatermarkSpark(high=12, rows_read=3),
+            watermark_definition({"column": "updated_at", "type": "integer"}),
+            watermark_state=store,
+        )
+
+    assert store.completions == []
+
+
 def test_watermark_missing_state_for_existing_target_requires_rebootstrap():
     spark = FakeWatermarkSpark(target=FakeDataFrame({}))
 
@@ -756,6 +777,29 @@ def test_batch_sequence_no_new_batches_keeps_checkpoint(passthrough_transforms):
     assert store.completions == [(3, 7)]
     assert result.action == "no_changes"
     assert sink.dataframe is None
+
+
+def test_batch_sequence_failed_quality_gate_keeps_checkpoint_uncommitted(
+    monkeypatch, passthrough_transforms
+):
+    from databricks_metadata_etl.metadata import DataQualityError
+
+    def failing_gate(
+        self, spark, dataframe, definition, run_id, *, allow_quarantine=True
+    ):
+        raise DataQualityError(("customer_name_not_null",))
+
+    monkeypatch.setattr(SilverProcessor, "_gate", failing_gate)
+    store = FakeWatermarkStore("integer")
+
+    with pytest.raises(DataQualityError):
+        SilverProcessor(FakeSink()).process(
+            FakeBatchSequenceSpark(sequences=[1], version=5),
+            batch_sequence_definition(),
+            watermark_state=store,
+        )
+
+    assert store.completions == []
 
 
 def test_batch_sequence_keeps_latest_batch_per_key_before_applying(passthrough_transforms):

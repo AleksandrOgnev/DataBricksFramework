@@ -8,6 +8,7 @@ import pytest
 from databricks_metadata_etl.framework.quality import (
     QualityEngine,
     QualityRule,
+    aggregate_quality_results,
     evaluate_rule,
     quality_rules,
 )
@@ -153,6 +154,46 @@ def test_failed_rule_records_results_and_blocks_write():
     assert [(r.status, r.rows_failed) for r in recorded] == [("failed", 1)]
     assert quarantine.calls == []
     assert "`customer_id` IS NULL" in spark.queries[0][0]
+
+
+def test_successful_batch_results_can_be_deferred_and_aggregated():
+    quality, results, _ = engine()
+    spark = FakeSpark({"rows_checked": 2, "_dq_flag_0": 1, "_dq_quarantine_rows": 0})
+    dataframe = FakeFrame(spark, COLUMNS)
+
+    first = quality.apply(
+        spark,
+        dataframe,
+        definition(rule(action="warn", severity="warning")),
+        "run-1",
+        record_results=False,
+    ).results
+    second = quality.apply(
+        spark,
+        dataframe,
+        definition(rule(action="warn", severity="warning")),
+        "run-1",
+        record_results=False,
+    ).results
+    combined = aggregate_quality_results(
+        definition(rule(action="warn", severity="warning")), [first, second]
+    )
+    quality.record(
+        spark,
+        definition(rule(action="warn", severity="warning")),
+        "run-1",
+        combined,
+    )
+
+    assert results.calls == [
+        (
+            spark,
+            definition(rule(action="warn", severity="warning")),
+            "run-1",
+            combined,
+        )
+    ]
+    assert [(result.rows_checked, result.rows_failed) for result in combined] == [(4, 2)]
 
 
 def test_accepted_values_are_bound_as_parameters_not_sql_text():

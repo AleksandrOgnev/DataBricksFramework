@@ -187,7 +187,8 @@ def _execute(
         if definition.ingestion_mode == "autoloader":
             location = f"{environment.storage_root}/{definition.pipeline_id}"
             autoloader = AutoLoaderBronzeProcessor(
-                connector=AutoLoaderSourceConnector(path_resolver=environment.connection)
+                connector=AutoLoaderSourceConnector(path_resolver=environment.connection),
+                quality=quality,
             ).process(
                 spark,
                 definition,
@@ -195,7 +196,7 @@ def _execute(
                 checkpoint_location=f"{location}/checkpoint",
                 schema_location=f"{location}/schema",
             )
-            return f"{autoloader.rows_written} rows processed", ()
+            return f"{autoloader.rows_written} rows processed", autoloader.quality
         connector = CsvSourceConnector(path_resolver=environment.connection)
         bronze = BronzeProcessor(
             connector_factory=SourceConnectorFactory({"csv": connector}), quality=quality

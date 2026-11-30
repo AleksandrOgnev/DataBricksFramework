@@ -35,6 +35,9 @@ variables:
     description: Approved Auto Loader target schema.
   autoloader_target_table:
     description: Dedicated Auto Loader target table.
+  autoloader_quality_results_table:
+    description: Optional three-part quality-results table for Auto Loader rules.
+    default: ""
   bronze_definition_path:
     description: Workspace path to the approved pipeline definition.
     default: ${workspace.file_path}/config/metadata/examples/customers-bronze-incremental.json
@@ -48,6 +51,9 @@ variables:
     description: Dedicated development target table.
   bronze_state_table:
     description: Dedicated development batch-progress table in the target schema.
+  bronze_quality_results_table:
+    description: Optional three-part quality-results table for ordered batch rules.
+    default: ""
 
 resources:
   jobs:
@@ -78,6 +84,8 @@ resources:
               - ${var.autoloader_target_table}
               - --run-id
               - "{{job.run_id}}"
+              - --quality-results-table
+              - ${var.autoloader_quality_results_table}
       environments:
         - environment_key: bronze
           spec:
@@ -120,6 +128,8 @@ resources:
               - "{{job.parameters.batch_sequence}}"
               - --run-id
               - "{{job.run_id}}"
+              - --quality-results-table
+              - ${var.bronze_quality_results_table}
       environments:
         - environment_key: bronze
           spec:
