@@ -16,6 +16,7 @@ from databricks_metadata_etl.framework.quality import (
 from databricks_metadata_etl.framework.sources import AutoLoaderSourceConnector
 from databricks_metadata_etl.metadata import (
     BronzeProcessingError,
+    DataQualityError,
     MetadataManager,
     MetadataValidationError,
     PipelineDisabledError,
@@ -196,6 +197,21 @@ class RecordingQuality:
         results: tuple[QualityRuleResult, ...],
     ) -> None:
         self.recorded = (spark, definition, run_id, results)
+
+
+class FailingQuality(RecordingQuality):
+    def apply(
+        self,
+        spark: object,
+        dataframe: FakeBatch,
+        definition: object,
+        run_id: str,
+        *,
+        allow_quarantine: bool = True,
+        record_results: bool = True,
+    ) -> QualityOutcome:
+        self.applied.append((allow_quarantine, record_results))
+        raise DataQualityError(("customer_id_present",))
 
 
 class FakeStreamReader:
@@ -416,6 +432,45 @@ def test_autoloader_rejects_duplicate_keys_before_write(tmp_path: Path) -> None:
             schema_location="/Volumes/dev/schema",
         )
     assert not sink.writes
+
+
+def test_autoloader_quality_failure_stops_before_target_write(tmp_path: Path) -> None:
+    rule = {
+        "id": "customer_id_present",
+        "stage": "bronze",
+        "type": "not_null",
+        "columns": ["customer_id"],
+        "severity": "error",
+        "action": "fail",
+        "threshold": 0.0,
+        "parameters": {},
+    }
+    definition = _definition(tmp_path, quality_rules=[rule])
+    quality = FailingQuality()
+    sink = RecordingSink()
+    processor = AutoLoaderBronzeProcessor(
+        connector=FakeConnector(
+            FakeStream([
+                (FakeBatch(["customer_id", "updated_at"]), 0),
+                (FakeBatch(["customer_id", "updated_at"]), 1),
+            ])
+        ),
+        sink=sink,
+        quality=quality,
+    )
+
+    with pytest.raises(BronzeProcessingError, match="stream failed") as error:
+        processor.process(
+            FakeSpark(),
+            definition,
+            "run-1",
+            checkpoint_location="/Volumes/dev/checkpoint",
+            schema_location="/Volumes/dev/schema",
+        )
+
+    assert isinstance(error.value.__cause__, DataQualityError)
+    assert quality.applied == [(False, False)]
+    assert sink.writes == []
 
 
 class DuplicateRejectingSink:

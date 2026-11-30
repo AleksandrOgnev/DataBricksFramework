@@ -23,6 +23,7 @@ from databricks_metadata_etl.framework.types import (
 )
 from databricks_metadata_etl.metadata import (
     BronzeProcessingError,
+    DataQualityError,
     DuplicateMergeKeyError,
     MetadataManager,
     NullMergeKeyError,
@@ -275,10 +276,11 @@ def _definition(
     load_mode: str = "full",
     write_mode: str = "merge",
     batch_sequence_column: str | None = None,
+    quality_rules: list[dict[str, object]] | None = None,
 ) -> PipelineDefinition:
     document = json.loads(SAMPLE_PATH.read_text(encoding="utf-8"))
     # Quality execution is covered in test_quality.py.
-    document["quality_rules"] = []
+    document["quality_rules"] = quality_rules or []
     document["pipeline"]["enabled"] = enabled
     document["source"]["type"] = source_type
     if path is not None:
@@ -314,6 +316,22 @@ def _processor(delta_table: FakeDeltaTable | None = None) -> BronzeProcessor:
 
     sink = DeltaBronzeSink(load_delta_table)
     return BronzeProcessor(sink=sink)
+
+
+class FailingQuality:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def apply(
+        self,
+        _spark: object,
+        _dataframe: object,
+        _definition: object,
+        _run_id: str,
+        **_kwargs: object,
+    ) -> object:
+        self.calls += 1
+        raise DataQualityError(("customer_id_present",))
 
 
 def test_csv_batch_full_load_creates_delta_table() -> None:
@@ -519,6 +537,33 @@ def test_incremental_duplicate_source_keys_fail_before_write() -> None:
     with pytest.raises(DuplicateMergeKeyError):
         _processor().process(spark, definition, "duplicate")
 
+    assert spark.catalog.checked_table is None
+
+
+def test_failed_quality_gate_does_not_open_the_bronze_target() -> None:
+    definition = _definition(
+        path=str(FIXTURE_PATH),
+        quality_rules=[
+            {
+                "id": "customer_id_present",
+                "stage": "bronze",
+                "type": "not_null",
+                "columns": ["customer_id"],
+                "severity": "error",
+                "action": "fail",
+                "threshold": 0.0,
+                "parameters": {},
+            }
+        ],
+    )
+    quality = FailingQuality()
+    spark = FakeSparkSession(FakeDataFrame(["customer_id", "name"]))
+
+    with pytest.raises(DataQualityError) as error:
+        BronzeProcessor(quality=quality).process(spark, definition, "quality-failure")
+
+    assert error.value.failed_rule_ids == ("customer_id_present",)
+    assert quality.calls == 1
     assert spark.catalog.checked_table is None
 
 
