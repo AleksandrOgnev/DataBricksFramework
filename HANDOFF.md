@@ -2,8 +2,8 @@
 
 ## Current checkpoint
 
-- Latest completed increment: changed-key Gold SCD2 recomputation.
-- Commit: `5eecbd3` (`Add changed-key SCD2 refresh scope`).
+- Latest completed increment: post-refresh materialized-view quality.
+- Commit: `8d32db7` (`Add materialized view post-refresh quality`).
 - Working tree should be clean before continuing.
 
 ## Verified
@@ -15,7 +15,7 @@
 - `uv run python -m mypy databricks_metadata_etl jobs`
   - Passed for 32 source files.
 - `uv run pytest`
-  - 234 tests passed after changed-key SCD2 support.
+  - 236 tests passed after post-refresh materialized-view quality.
 - Generated load-group job files are current.
 - `.github/workflows/ci.yml` parses as YAML and its command sequence passes
   locally.
