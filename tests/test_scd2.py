@@ -28,10 +28,14 @@ EXAMPLE = (
 MODEL_REF = "gold/dim_customer_scd2.sql"
 
 
-def definition():
+def definition(document=None):
+    if document is None:
+        document = EXAMPLE
     return MetadataManager(
         SCHEMA, allowed_code_refs={MODEL_REF}
-    ).load_file(EXAMPLE)
+    ).load_file(document) if isinstance(document, Path) else MetadataManager(
+        SCHEMA, allowed_code_refs={MODEL_REF}
+    ).load_document(document)
 
 
 def test_generated_merge_contains_atomic_history_branches():
@@ -47,6 +51,70 @@ def test_generated_merge_contains_atomic_history_branches():
     assert "WHEN NOT MATCHED AND s.`_merge_action` = 'insert'" in sql
     assert "customer_id, customer_name" not in sql
     assert "sha2(concat(to_json(struct(s.`customer_id`))" in sql
+
+
+def changed_keys_document(delete_policy="ignore"):
+    document = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    document["target"]["history"]["input_scope"] = "changed_keys"
+    document["target"]["history"]["delete_policy"] = delete_policy
+    return document
+
+
+def test_changed_keys_merge_does_not_infer_missing_key_deletes():
+    sql = build_scd2_merge_sql(definition(changed_keys_document()))
+
+    assert "LEFT ANTI JOIN" not in sql
+    assert "'expire' AS `_merge_action`" in sql
+    assert "'insert' AS `_merge_action`" in sql
+
+
+def test_changed_keys_scope_rejects_full_snapshot_delete_policies():
+    with pytest.raises(MetadataValidationError) as error:
+        definition(changed_keys_document("expire"))
+
+    assert "changed_keys_delete_policy_unsupported" in {
+        issue.code for issue in error.value.issues
+    }
+
+
+class NoopKeyValidator:
+    def _validate_merge_keys(self, dataframe, keys, side):
+        return None
+
+
+class FakeType:
+    def simpleString(self):
+        return "string"
+
+
+class FakeField:
+    def __init__(self, name):
+        self.name = name
+        self.nullable = True
+        self.dataType = FakeType()
+
+
+class ChangedKeyFrame:
+    columns = ["customer_id", "customer_name"]
+    schema = type(
+        "Schema",
+        (),
+        {"fields": [FakeField("customer_id"), FakeField("customer_name")]},
+    )()
+
+
+class MissingTargetSpark:
+    catalog = type("Catalog", (), {"tableExists": lambda self, name: False})()
+
+
+def test_changed_keys_scope_requires_a_fully_bootstrapped_target():
+    with pytest.raises(SchemaContractError, match="fully bootstrapped"):
+        Scd2MergeSink(key_validator=NoopKeyValidator()).write(
+            MissingTargetSpark(),
+            ChangedKeyFrame(),
+            definition(changed_keys_document()),
+            "2026-01-01T00:00:00Z",
+        )
 
 
 @pytest.mark.parametrize("effective_at", ["not-a-time", "2026-13-01"])

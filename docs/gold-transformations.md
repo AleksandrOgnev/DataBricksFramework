@@ -103,6 +103,23 @@ The generated MERGE stages `insert`, `expire`, and `update` records:
 The expire and insert operations run in one Delta MERGE, preventing partial
 history transitions. The job receives `--effective-at` as an ISO-8601 timestamp.
 
+### Changed-key recomputation
+
+Full snapshots remain the default (`input_scope: "full"`). After a dimension
+has been bootstrapped completely, an incremental Gold model can declare
+`target.history.input_scope: "changed_keys"`. In that scope:
+
+- the SQL result contains only affected business keys;
+- missing target keys are outside the recompute and are not expired;
+- `delete_policy` must be `ignore`;
+- the target must already exist, so a partial first query cannot silently
+  create an incomplete dimension;
+- unchanged, SCD1-only, and changed-SCD2 keys follow the normal MERGE branches.
+
+Bootstrap or repair with `input_scope: "full"` first, then change the metadata
+to `changed_keys`. A full-to-partial transition is therefore an explicit,
+reviewed operational change rather than an inference from a small result set.
+
 The example
 [customers-gold-scd2.json](../config/metadata/examples/customers-gold-scd2.json)
 uses [dim_customer_scd2.sql](../sql_models/gold/dim_customer_scd2.sql). The SQL
@@ -124,8 +141,9 @@ Databricks Connect Serverless and the `DB_DEV` profile's current catalog and
 schema. It creates UUID-isolated source and target tables, then checks the
 keyed merge from `customers-gold.json` and the SCD2 history from
 `customers-gold-scd2.json`: the initial create, an update, insert, and expired
-deletion, an idempotent replay, and rejection of a late change. All tables it
-creates are dropped afterwards. Run it from the project root with a compatible
+deletion, an idempotent replay, rejection of a late change, and changed-key
+refresh after a full bootstrap. All tables it creates are dropped afterwards.
+Run it from the project root with a compatible
 environment:
 
 ```powershell
@@ -360,11 +378,9 @@ The root Bundle was then strictly validated and deployed to `dev`, with
 
 ## Future extensions
 
-Changed-key recompute for SCD2 and post-refresh quality sampling are not
-implemented yet.
+Post-refresh quality sampling is not implemented yet.
 
 The standalone processor does not execute dependencies. The load-group
 orchestrator runs its inferred and explicit dependencies first. Gold
-row-level incremental processing and changed-key SCD2 recomputation are still
-separate future concerns.
+row-level incremental Gold processing remains a separate future concern.
 

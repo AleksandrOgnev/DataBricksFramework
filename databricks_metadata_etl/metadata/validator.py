@@ -696,6 +696,18 @@ class MetadataValidator:
                 )
             )
         if history is not None:
+            if (
+                history.get("input_scope", "full") == "changed_keys"
+                and history.get("delete_policy") != "ignore"
+            ):
+                issues.append(
+                    ValidationIssue(
+                        "/target/history/delete_policy",
+                        "changed_keys_delete_policy_unsupported",
+                        "changed_keys history requires delete_policy ignore; "
+                        "missing source keys are outside the recompute scope",
+                    )
+                )
             if output_schema is None:
                 issues.append(
                     ValidationIssue(

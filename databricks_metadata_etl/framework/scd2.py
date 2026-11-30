@@ -63,6 +63,10 @@ class Scd2MergeSink:
 
         target = _target_table_name(definition)
         if not spark.catalog.tableExists(target):
+            if history.get("input_scope", "full") == "changed_keys":
+                raise SchemaContractError(
+                    "changed_keys SCD2 requires an existing fully bootstrapped target"
+                )
             initial = dataframe.selectExpr(*(
                 _initial_expression(column, business_keys, effective_at, history)
                 for column in contracts

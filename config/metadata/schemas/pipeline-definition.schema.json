@@ -304,6 +304,11 @@
           ],
           "properties": {
             "strategy": {"const": "scd2"},
+            "input_scope": {
+              "enum": ["full", "changed_keys"],
+              "default": "full",
+              "description": "full treats model output as the complete current snapshot. changed_keys treats only emitted business keys as affected and requires an already-bootstrapped target plus delete_policy ignore."
+            },
             "effective_from_column": {
               "type": "string",
               "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"

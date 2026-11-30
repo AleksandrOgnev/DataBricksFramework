@@ -61,11 +61,22 @@ def main() -> None:
     source = f"{catalog}.{schema}.gold_{token}_source"
     summary_table = f"gold_{token}_summary"
     scd2_table = f"gold_{token}_scd2"
+    changed_scd2_table = f"gold_{token}_scd2_changed"
     summary = resolve("customers-gold.json", source, catalog, schema, summary_table)
     scd2 = resolve("customers-gold-scd2.json", source, catalog, schema, scd2_table)
+    changed_document = resolve(
+        "customers-gold-scd2.json", source, catalog, schema, changed_scd2_table
+    ).to_dict()
     processor = GoldProcessor(SqlModelRegistry(SQL_MODEL_ROOT, MODEL_REFS))
+    changed_document["target"]["history"].update(
+        input_scope="changed_keys", delete_policy="ignore"
+    )
+    changed_scd2 = MetadataManager(
+        SCHEMA_PATH, allowed_catalogs={catalog}, allowed_code_refs=MODEL_REFS
+    ).load_document(changed_document)
     summary_fqn = f"{catalog}.{schema}.{summary_table}"
     scd2_fqn = f"{catalog}.{schema}.{scd2_table}"
+    changed_scd2_fqn = f"{catalog}.{schema}.{changed_scd2_table}"
 
     try:
         spark.sql(
@@ -81,6 +92,16 @@ def main() -> None:
             ("A", "Ada", True, True),
             ("B", "Bob", True, True),
         ]
+        bootstrap = resolve(
+            "customers-gold-scd2.json",
+            source,
+            catalog,
+            schema,
+            changed_scd2_table,
+        )
+        assert processor.process(
+            spark, bootstrap, effective_at="2026-01-01T00:00:00"
+        ).action == "created"
 
         spark.sql(f"UPDATE {source} SET customer_name = 'Bobby', updated_at = 21 WHERE customer_id = 'B'")
         spark.sql(f"DELETE FROM {source} WHERE customer_id = 'A'")
@@ -101,6 +122,18 @@ def main() -> None:
             ("C", "Cy", True, True),
         ]
         assert history(spark, scd2_fqn) == expected_history
+        changed = processor.process(
+            spark,
+            changed_scd2,
+            effective_at="2026-01-02T00:00:00",
+        )
+        assert changed.action == "merged"
+        assert history(spark, changed_scd2_fqn) == [
+            ("A", "Ada", True, True),
+            ("B", "Bob", False, False),
+            ("B", "Bobby", True, True),
+            ("C", "Cy", True, True),
+        ]
 
         processor.process(spark, scd2, effective_at="2026-01-02T00:00:00")
         assert history(spark, scd2_fqn) == expected_history, "replay changed history"
@@ -116,6 +149,7 @@ def main() -> None:
 
         print(f"{PROFILE} Gold merge and SCD2 checks passed for {token}", flush=True)
     finally:
+        spark.sql(f"DROP TABLE IF EXISTS {changed_scd2_fqn}")
         spark.sql(f"DROP TABLE IF EXISTS {scd2_fqn}")
         spark.sql(f"DROP TABLE IF EXISTS {summary_fqn}")
         spark.sql(f"DROP TABLE IF EXISTS {source}")
