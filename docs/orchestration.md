@@ -157,6 +157,13 @@ The generator writes `resources/generated/load_group_<id>.job.yml`, which
 `tests/test_orchestration.py` fails when a committed job file is stale, so a
 metadata change that is not regenerated fails the test suite.
 
+The GitHub Actions workflow in
+[ci.yml](../.github/workflows/ci.yml) runs the locked unit test, lint, type-check,
+and generator checks on pull requests and pushes to `main`. It also strictly
+validates the Databricks Bundle with non-secret placeholder variables. The
+workflow has read-only repository permissions and does not authenticate to,
+deploy to, or run resources in a Databricks workspace.
+
 Each task runs [run_pipeline.py](../jobs/run_pipeline.py). It loads the logical
 definition and the target's environment, resolves physical names, validates
 the result again against the approved catalogs, and calls the Bronze

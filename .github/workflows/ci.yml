@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Validate framework
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          python-version: "3.12"
+
+      - name: Install locked dependencies
+        run: uv sync --frozen --group dev
+
+      - name: Run tests
+        run: uv run pytest
+
+      - name: Run lint
+        run: uv run ruff check .
+
+      - name: Run type checking
+        run: uv run python -m mypy databricks_metadata_etl jobs
+
+      - name: Check generated jobs
+        run: uv run python -m databricks_metadata_etl.orchestration.generator --check
+
+      - name: Install Databricks CLI
+        uses: databricks/setup-cli@main
+
+      - name: Validate Bundle
+        run: >-
+          databricks bundle validate --strict -t dev
+          --var autoloader_source_path=/Volumes/ci/ci/validation
+          --var autoloader_checkpoint_location=/Volumes/ci/ci/checkpoint
+          --var autoloader_schema_location=/Volumes/ci/ci/schema
+          --var autoloader_target_catalog=ci_catalog
+          --var autoloader_target_schema=ci_schema
+          --var autoloader_target_table=ci_autoloader
+          --var bronze_source_path=/Volumes/ci/ci/input.csv
+          --var bronze_target_catalog=ci_catalog
+          --var bronze_target_schema=ci_schema
+          --var bronze_target_table=ci_bronze
+          --var bronze_state_table=ci_bronze_progress
