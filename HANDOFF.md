@@ -2,11 +2,11 @@
 
 ## Current checkpoint
 
-- Latest completed increment: post-refresh materialized-view quality.
-- Feature commit: `8d32db7` (`Add materialized view post-refresh quality`).
-- Latest checkpoint commit: `0833110` (`Update post-refresh handoff checkpoint`).
-- Branch `main` is synchronized with
-  `https://github.com/AleksandrOgnev/DataBricksFramework.git`.
+- Latest completed increment: deterministic Bronze quality failure boundaries.
+- Feature commit: `81da98f` (`Harden Bronze quality failure boundaries`).
+- Latest checkpoint commit: `cb55d20` (`Synchronize implementation handoff`).
+- Remote `origin/main` includes through `0833110`; local hardening commits are
+  ready for the next explicit push.
 - Working tree should be clean before continuing.
 
 ## Verified
@@ -15,10 +15,14 @@
   - 53 tests passed.
 - `uv run python -m ruff check databricks_metadata_etl tests/test_materialized_view.py tests/test_gold.py tests/test_orchestration.py`
   - Passed.
+- `uv run pytest`
+  - 238 tests passed after Bronze failure-boundary coverage.
+- `uv run python -m pytest tests/test_bronze_ingestion.py tests/test_autoloader_ingestion.py`
+  - 44 tests passed.
+- `uv run python -m ruff check databricks_metadata_etl jobs tests`
+  - Passed.
 - `uv run python -m mypy databricks_metadata_etl jobs`
   - Passed for 32 source files.
-- `uv run pytest`
-  - 236 tests passed after post-refresh materialized-view quality.
 - Generated load-group job files are current.
 - `.github/workflows/ci.yml` parses as YAML and its command sequence passes
   locally.
@@ -78,3 +82,7 @@ does not contain Databricks credentials or perform workspace mutations.
    connecting to or changing a live workspace during review.
 4. Update this file with the new commit and verified commands before moving to
    the next increment.
+
+Current unblocked hardening work is complete. The deterministic tests now prove
+that a failed quality rule blocks the target write for both batch CSV Bronze
+processing and Auto Loader micro-batch processing.
