@@ -1,0 +1,31 @@
+# Production environment on the approved production catalog, schema, and volume.
+# The file name matches the Databricks Bundle target.
+# Contains locations only; never credentials.
+name: prod
+
+schemas:
+  example_catalog.bronze:
+    schema: prod_catalog.prod_schema
+    table_prefix: brz_
+  example_catalog.silver:
+    schema: prod_catalog.prod_schema
+    table_prefix: slv_
+  example_catalog.gold:
+    schema: prod_catalog.prod_schema
+    table_prefix: gld_
+
+control_schema: prod_catalog.prod_schema
+
+storage_root: /Volumes/prod_catalog/prod_schema/prod_vol/_framework
+
+connections:
+  customer_landing_path: /Volumes/prod_catalog/prod_schema/prod_vol/landing/customers/
+  order_landing_path: /Volumes/prod_catalog/prod_schema/prod_vol/landing/orders/
+
+triggers:
+  customers_daily:
+    file_arrival:
+      url: /Volumes/prod_catalog/prod_schema/prod_vol/landing/
+
+job_settings:
+  performance_target: PERFORMANCE_OPTIMIZED

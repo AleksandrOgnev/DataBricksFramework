@@ -1,0 +1,31 @@
+# Staging environment on the DB_DEV workspace.
+# The file name matches the Databricks Bundle target.
+# Contains locations only; never credentials.
+name: staging
+
+schemas:
+  example_catalog.bronze:
+    schema: alekscatalog.aleksschema
+    table_prefix: brz_
+  example_catalog.silver:
+    schema: alekscatalog.aleksschema
+    table_prefix: slv_
+  example_catalog.gold:
+    schema: alekscatalog.aleksschema
+    table_prefix: gld_
+
+control_schema: alekscatalog.aleksschema
+
+storage_root: /Volumes/alekscatalog/aleksschema/alexvolume/_framework
+
+connections:
+  customer_landing_path: /Volumes/alekscatalog/aleksschema/alexvolume/landing/customers/
+  order_landing_path: /Volumes/alekscatalog/aleksschema/alexvolume/landing/orders/
+
+triggers:
+  customers_daily:
+    file_arrival:
+      url: /Volumes/alekscatalog/aleksschema/alexvolume/landing/
+
+job_settings:
+  performance_target: PERFORMANCE_OPTIMIZED

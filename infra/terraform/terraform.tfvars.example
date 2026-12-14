@@ -1,0 +1,19 @@
+workspace_host = "https://<your-workspace-host>"
+
+environments = {
+  dev = {
+    catalog = "framework_dev"
+    schema  = "etl"
+    volume  = "files"
+  }
+  staging = {
+    catalog = "framework_test"
+    schema  = "etl"
+    volume  = "files"
+  }
+  prod = {
+    catalog = "framework_prod"
+    schema  = "etl"
+    volume  = "files"
+  }
+}

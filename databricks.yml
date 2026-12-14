@@ -54,6 +54,9 @@ variables:
   bronze_quality_results_table:
     description: Optional three-part quality-results table for ordered batch rules.
     default: ""
+  prod_root_path:
+    description: Approved restricted workspace root for the production Bundle.
+    default: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}
 
 resources:
   jobs:
@@ -144,8 +147,13 @@ targets:
     workspace:
       host: https://dbc-e9341b67-e1b3.cloud.databricks.com
 
-  ## Optionally, there could be 'staging' or 'prod' targets here.
-  #
-  # prod:
-  #   workspace:
-  #     host: https://dbc-e9341b67-e1b3.cloud.databricks.com
+  staging:
+    mode: development
+    workspace:
+      host: https://dbc-e9341b67-e1b3.cloud.databricks.com
+
+  prod:
+    mode: production
+    workspace:
+      host: https://dbc-e9341b67-e1b3.cloud.databricks.com
+      root_path: ${var.prod_root_path}

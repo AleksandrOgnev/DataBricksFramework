@@ -56,11 +56,15 @@ Approved decisions as of 2026-11-30:
 - Production trigger: manual workflow dispatch with protected environment
   approval.
 - Static Databricks tokens are not approved.
+- Staging Bundle target: `staging` on the `DB_DEV` workspace.
+  Staging uses `alekscatalog/aleksschema/alexvolume`.
+- Production Bundle target: `prod` on the same Databricks workspace host as
+  `DB_DEV`. Production uses `prod_catalog/prod_schema/prod_vol`.
+- The staging and production Bundle targets and environment mappings are
+  implemented locally but have not been deployed.
 
 Still required from the deployment owner:
 
-- staging Bundle target name and workspace host;
-- production Bundle target name and workspace host;
 - protected GitHub environment names and authorized production approvers;
 - the concrete Azure/Databricks OIDC client or application ID references and
   GitHub environment-secret/variable names.
@@ -78,8 +82,9 @@ does not contain Databricks credentials or perform workspace mutations.
 
 1. Run `git status --short` and confirm the repository is clean.
 2. Resolve the promotion decisions above.
-3. Implement and commit the deployment workflow and Bundle targets without
-   connecting to or changing a live workspace during review.
+3. Commit the Bundle targets and environment mappings, then implement the
+   deployment workflow without connecting to or changing a live workspace
+   during review.
 4. Update this file with the new commit and verified commands before moving to
    the next increment.
 

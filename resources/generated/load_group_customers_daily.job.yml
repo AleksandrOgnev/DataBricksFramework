@@ -239,3 +239,21 @@ targets:
             pause_status: PAUSED
             file_arrival:
               url: /Volumes/alekscatalog/aleksschema/alexvolume/landing/
+  prod:
+    resources:
+      jobs:
+        load_group_customers_daily:
+          performance_target: PERFORMANCE_OPTIMIZED
+          trigger:
+            pause_status: PAUSED
+            file_arrival:
+              url: /Volumes/prod_catalog/prod_schema/prod_vol/landing/
+  staging:
+    resources:
+      jobs:
+        load_group_customers_daily:
+          performance_target: PERFORMANCE_OPTIMIZED
+          trigger:
+            pause_status: PAUSED
+            file_arrival:
+              url: /Volumes/alekscatalog/aleksschema/alexvolume/landing/
