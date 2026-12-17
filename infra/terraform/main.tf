@@ -1,7 +1,12 @@
 terraform {
   required_version = ">= 1.6.0, < 2.0.0"
 
-  backend "azurerm" {}
+  backend "s3" {
+    bucket  = "brico-terraform-state-prod"
+    key     = "databricks-framework/platform.tfstate"
+    region  = "eu-north-1"
+    encrypt = true
+  }
 
   required_providers {
     databricks = {
@@ -20,6 +25,7 @@ resource "databricks_catalog" "environment" {
 
   name           = each.value.catalog
   isolation_mode = "ISOLATED"
+  storage_root   = each.value.storage_root
   comment        = "Unity Catalog boundary for the ${each.key} framework environment."
 
   properties = {

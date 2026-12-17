@@ -1,25 +1,48 @@
-# Terraform workspace bootstrap
+# Terraform workspace bootstrap on Azure
 
-This project uses Terraform to create the Unity Catalog foundation for one
-existing Azure Databricks workspace. It creates a distinct catalog, schema, and
-managed volume for `dev`, `staging` (the test environment), and `prod`.
-Terraform does not create or resize the Azure Databricks workspace, metastore,
-cloud storage, identities, or network, and it does not deploy framework code or
-jobs.
+This is the reference guide for an Azure Databricks workspace and an Azure
+Storage Terraform backend. The active Terraform root in this repository is now
+configured for AWS S3 state, so follow
+[Terraform workspace bootstrap on AWS](terraform-deployment-aws.md) for the
+current setup. An Azure deployment requires a separate Terraform root with
+`backend "azurerm" {}`.
+
+This project uses Terraform to create the Unity Catalog foundation for three
+logical environments in one existing Azure Databricks workspace. The temporary
+environment boundary is a separate catalog for each environment:
+
+```text
+environment  catalog        schema  volume
+dev          framework_dev  etl     files
+staging      framework_staging etl  files
+prod         framework_prod etl     files
+```
+
+Each catalog contains its own schema and managed volume. These names are
+configurable, but the catalog, schema, and volume must remain distinct between
+environments. Terraform does not create or resize the Azure Databricks workspace,
+metastore, cloud storage, identities, or network, and it does not deploy
+framework code or jobs.
+
+When separate staging and production workspaces become available, move each
+environment to its approved workspace without changing the catalog-based
+environment model unless the organization also approves new catalog names.
 
 Use the existing Databricks Asset Bundles to validate and deploy framework
-files and jobs after the Unity Catalog objects are ready. Keep workspace
-infrastructure and data-platform resources in separate Terraform projects if
-you later need to provision Azure resources.
+files and jobs after the Unity Catalog objects are ready. For now, all three
+Bundle targets can point to the same workspace while using different catalogs.
+Keep shared-workspace infrastructure and Databricks data-platform resources in
+separate Terraform projects if you later need to provision Azure resources.
 
 ## 1. Prepare the workspace and identity
 
 Before running Terraform, an administrator should:
 
-1. Create the Azure Databricks workspace and attach it to the correct Unity
-   Catalog metastore. Confirm that the metastore has a managed storage
+1. Confirm the existing Azure Databricks workspace is attached to the correct
+   Unity Catalog metastore. Confirm that the metastore has a managed storage
    location; the managed volumes below use that location.
-2. Ensure the workspace has Unity Catalog enabled and the caller can access it.
+2. Ensure the shared workspace has Unity Catalog enabled and the caller can
+   access it.
 3. Select the identity that will run Terraform. For initial local development,
    an authorized user can sign in through Azure CLI. For automation, use the
    approved short-lived workload identity; do not put Databricks tokens,
@@ -33,10 +56,14 @@ Before running Terraform, an administrator should:
    `CREATE TABLE` for framework-managed targets, and `READ VOLUME` /
    `WRITE VOLUME` for landing files and checkpoints. Scope grants separately
    for each environment; this starter does not manage grants without the
-   approved principal and group names.
+   approved principal and group names. Catalogs alone do not isolate the
+   environments: never grant staging or developer identities access to the
+   production catalog.
 
 The Terraform identity and the Bundle deployment/job identities may differ.
-Do not grant production permissions to developer identities by default.
+Prefer separate staging and production deployment principals and separate
+job run-as principals. Do not grant production catalog or volume permissions
+to developer identities by default.
 
 ## 2. Prepare remote Terraform state
 
@@ -75,7 +102,9 @@ Azure CLI authentication is intended here for interactive local use. For CI,
 configure Databricks OAuth/workload identity federation and Azure Storage
 OIDC access according to the organization’s approved GitHub environment and
 identity setup; the exact federated subject and client IDs are organization
-specific and are not included in this repository.
+specific and are not included in this repository. See
+[CI/CD deployment prerequisites](cicd-deployment-setup.md) for the GitHub
+environment, Databricks federation, and Windows Terraform validation steps.
 
 ## 4. Configure and apply Terraform
 
@@ -99,10 +128,11 @@ not enable force-destroy, to avoid accidental deletion of catalogs containing
 data. Renaming or removing an environment requires a deliberate, reviewed
 Terraform change.
 
-The example names `framework_dev`, `framework_test`, and `framework_prod` are
-placeholders. Use names approved for the organization, and ensure the
-catalog/schema/volume names match the environment configuration used by the
-framework.
+The example names `framework_dev`, `framework_staging`, and `framework_prod` are
+replaceable. Use names approved for the organization, and ensure that all three
+environment catalogs remain distinct. Every environment config must reference
+its own catalog. In particular, staging must not reuse the development catalog
+or volume.
 
 ## 5. Align framework configuration and deploy
 
@@ -118,9 +148,10 @@ and `control_schema`; `framework_root` for `storage_root`; and the landing
 paths for `connections` and file-arrival triggers. Keep credentials out of
 these YAML files.
 
-Update the workspace host in the Bundle target configuration to the new
-workspace. Then validate and deploy the existing Bundle targets, beginning
-with development:
+Confirm that the dev, staging, and prod Bundle targets point to the existing
+shared workspace. If the targets already point to that workspace, only the
+environment-specific Unity Catalog locations need to differ. Then validate and
+deploy the existing Bundle targets, beginning with development:
 
 ```powershell
 databricks bundle validate -t dev
@@ -131,13 +162,34 @@ Use `-t staging` for the test environment and `-t prod` only after the
 organization's production approval gate is in place. Terraform does not
 replace Bundle validation, deployment, or production approvals.
 
+## Moving to separate workspaces later
+
+The catalog-oriented configuration supports a later workspace split:
+
+1. Provision and attach each approved workspace to the intended Unity Catalog
+   metastore.
+2. Apply the production and staging Terraform configuration against their
+   respective workspaces and state backends.
+3. Change `staging.workspace.host` and `prod.workspace.host` in the Bundle
+   configuration.
+4. Use separate deployment identities and federation policies for the new
+   workspace targets.
+5. Verify grants, storage paths, jobs, and triggers before promoting any data.
+
+Keep the same catalog names if possible so pipeline metadata and data contracts
+remain stable. If data must move between workspaces or metastores, plan that as
+a reviewed migration; Terraform resource names alone do not migrate table data.
+
 ## Ownership and cleanup
 
 Terraform owns only the catalogs, schemas, and managed volumes declared here.
 It does not own tables, files, pipeline state, jobs, or workspace settings.
-Do not run `terraform destroy` against a live environment. The state backend,
-Unity Catalog permissions, and production approval process should be tested
-before enabling automated apply.
+Do not run `terraform destroy` against a live environment. Because all
+environments initially share one workspace, identity permissions and approved
+deployment boundaries are essential: the catalogs provide data separation, not
+workspace-level compute or administration isolation. The state backend, Unity
+Catalog permissions, and production approval process should be tested before
+enabling automated apply.
 
 ## References
 

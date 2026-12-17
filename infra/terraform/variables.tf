@@ -1,5 +1,5 @@
 variable "workspace_host" {
-  description = "HTTPS URL of the existing Azure Databricks workspace."
+  description = "HTTPS URL of the existing Databricks workspace."
   type        = string
 
   validation {
@@ -11,9 +11,10 @@ variable "workspace_host" {
 variable "environments" {
   description = "Unity Catalog objects to create for development, test/staging, and production."
   type = map(object({
-    catalog = string
-    schema  = string
-    volume  = string
+    catalog      = string
+    schema       = string
+    volume       = string
+    storage_root = optional(string)
   }))
 
   validation {
@@ -26,9 +27,11 @@ variable "environments" {
       for environment in values(var.environments) :
       trimspace(environment.catalog) != "" &&
       trimspace(environment.schema) != "" &&
-      trimspace(environment.volume) != ""
+      trimspace(environment.volume) != "" &&
+      (environment.storage_root == null ||
+      can(regex("^s3://[^/]+(?:/.*)?$", environment.storage_root)))
     ])
-    error_message = "Each environment must provide non-empty catalog, schema, and volume names."
+    error_message = "Each environment must provide non-empty catalog, schema, and volume names; storage_root, when set, must be an s3:// URI."
   }
 
   validation {

@@ -1,5 +1,6 @@
-resource_group_name  = "<state-storage-resource-group>"
-storage_account_name = "<state-storage-account>"
-container_name       = "tfstate"
-key                  = "databricks-framework/platform.tfstate"
-use_azuread_auth     = true
+bucket         = "<terraform-state-bucket>"
+key            = "databricks-framework/platform.tfstate"
+region         = "<aws-region>"
+encrypt        = true
+use_lockfile   = true
+profile        = "<approved-aws-profile>"

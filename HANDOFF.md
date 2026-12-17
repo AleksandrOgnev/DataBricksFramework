@@ -52,7 +52,9 @@ model, environment names, and authorized approvers are confirmed.
 Approved decisions as of 2026-11-30:
 
 - Deployment authority: GitHub Actions.
-- Authentication direction: GitHub OIDC with Azure/Databricks federation.
+- Authentication direction: direct GitHub OIDC federation to Databricks for
+  Bundle deployment; separate Azure OIDC is needed only if Terraform state is
+  accessed from automation.
 - Production trigger: manual workflow dispatch with protected environment
   approval.
 - Static Databricks tokens are not approved.
@@ -65,9 +67,17 @@ Approved decisions as of 2026-11-30:
 
 Still required from the deployment owner:
 
-- protected GitHub environment names and authorized production approvers;
-- the concrete Azure/Databricks OIDC client or application ID references and
-  GitHub environment-secret/variable names.
+- confirmation of the recommended GitHub environment names `staging` and
+  `prod`, and the authorized production approver(s);
+- Databricks deployment service-principal application/numeric IDs and the
+  approved GitHub environment variable names; no Databricks client secret is
+  needed for the planned federation flow;
+- Azure identity and environment variable names only if Terraform state access
+  is automated.
+
+See [CI/CD deployment prerequisites](docs/cicd-deployment-setup.md) for the
+step-by-step setup, including recovery from the Windows Terraform provider
+execution block.
 
 Keep live deployments approval-gated. The committed CI workflow intentionally
 does not contain Databricks credentials or perform workspace mutations.
