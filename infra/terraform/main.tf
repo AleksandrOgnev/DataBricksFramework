@@ -6,6 +6,7 @@ terraform {
     key     = "databricks-framework/platform.tfstate"
     region  = "eu-north-1"
     encrypt = true
+    use_lockfile = true
   }
 
   required_providers {
