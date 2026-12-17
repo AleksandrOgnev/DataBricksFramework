@@ -1,16 +1,56 @@
-# CI/CD deployment prerequisites
+# CI/CD deployment status and next steps
 
-This guide covers the setup required before adding or running a deployment
-workflow. It does not create GitHub environments, identities, federation
-policies, or a deployment workflow, and it does not deploy to a Databricks
-workspace.
+AWS is the currently configured cloud for Terraform. The manually triggered
+GitHub Actions Terraform workflow accepts `staging` or `prod`, authenticates to
+AWS with OIDC for S3 state access, authenticates to Databricks with OAuth M2M,
+and runs Terraform init, validate, and plan. The latest reported run refreshed
+all nine Databricks resources and found no changes. Automatic Terraform apply
+is disabled.
 
-The existing GitHub Actions workflow runs validation only. The Bundle targets
-are named `staging` and `prod`; use those exact names for the corresponding
-GitHub environments so the workflow environment and OIDC subject stay aligned.
-The `staging` and `prod` targets currently point to the same Databricks
-workspace host as `dev`, so confirm that is intentional before enabling
-deployment.
+The AWS OIDC authentication workflow separately verifies the assumed AWS
+identity and Terraform state object access. A successful Terraform plan does
+not deploy framework code or jobs; that remains a separate Bundle workflow
+responsibility.
+
+## Current status
+
+| Area | Status |
+| --- | --- |
+| GitHub Actions | Working |
+| AWS OIDC authentication | Working |
+| AWS S3 remote state and locking | Working |
+| Databricks OAuth M2M | Working |
+| Unity Catalog permissions | Working |
+| Databricks Terraform provider v1.146.0 | Working |
+| Terraform plan | No changes |
+| Automatic Terraform apply | Disabled |
+
+Terraform manages a catalog, schema, and volume for each of the `dev`,
+`staging`, and `prod` environments. All nine resources use this shared state:
+
+```text
+s3://brico-terraform-state-prod/databricks-framework/platform.tfstate
+```
+
+## Recommended improvements
+
+1. Add a concise plan summary to the Terraform workflow.
+2. Add pull-request validation for `terraform fmt` and `terraform validate`,
+   with an optional read-only plan.
+3. Configure and verify production approval rules before production deployment
+   automation.
+4. Review AWS IAM and Unity Catalog permissions.
+5. Consider a manually triggered Terraform apply only when ready to manage
+   changes through GitHub Actions. Keep automatic apply disabled.
+
+## Future Bundle deployment
+
+The current Terraform plan workflow is not a Bundle deployment workflow. If a
+GitHub Actions workflow is later added to deploy framework files and jobs,
+keep it separate from Terraform plan/apply and use the exact Bundle target
+names (`dev`, `staging`, and `prod`). Verify the workspace host, target
+catalog/schema/volume, identity, and approval policy for each environment
+before enabling deployment.
 
 ## 1. Create protected GitHub environments
 
@@ -38,9 +78,11 @@ variables. The OIDC policy subject must use the exact environment name.
 
 ## 2. Configure Databricks workload identity federation
 
-For Bundle deployment, prefer GitHub's OIDC token directly with Databricks
-workload identity federation. This uses short-lived tokens and does not require
-a Databricks client secret, PAT, or an Azure login step.
+For a future Bundle deployment workflow, Databricks workload identity
+federation is an option that avoids a long-lived client secret or PAT. The
+current Terraform workflow instead uses the configured Databricks OAuth M2M
+flow. Do not replace or duplicate the working authentication configuration
+without reviewing the workflow and federation policies.
 
 Ask a Databricks account administrator and workspace administrator to:
 
@@ -76,59 +118,45 @@ GitHub's subject format can include immutable numeric IDs for newer, renamed,
 or transferred repositories. Databricks matches the configured subject
 exactly.
 
-## 3. Add GitHub environment variables
+## 3. Current GitHub environment configuration
 
-Under each GitHub environment's **Environment variables**, configure:
+The working Terraform plan workflow uses Databricks OAuth M2M. The GitHub
+environments provide `DATABRICKS_HOST` as a variable and
+`DATABRICKS_CLIENT_ID` and `DATABRICKS_CLIENT_SECRET` as secrets. The workflow
+sets `DATABRICKS_AUTH_TYPE=oauth-m2m`. The AWS role ARN is supplied through the
+`AWS_ROLE_ARN` environment variable; keep all secret values out of the
+repository and documentation.
 
-| Variable | Value |
-| --- | --- |
-| `DATABRICKS_HOST` | The approved workspace URL for that environment. |
-| `DATABRICKS_CLIENT_ID` | That environment's Databricks service principal application/client ID. |
+The separate AWS OIDC workflow also uses GitHub environment variables for its
+role ARN and AWS region. It obtains short-lived AWS credentials through
+GitHub's OIDC token; this does not replace the Databricks OAuth M2M
+credentials.
 
-Set `DATABRICKS_AUTH_TYPE=github-oidc` in the deployment job's workflow
-environment. It is not a secret. The job also needs `permissions: id-token:
-write` and must reference the matching GitHub environment. Keep
-`contents: read` unless the workflow has a separately approved need for more
-permissions.
+For a future Bundle deployment using Databricks workload identity federation,
+configure `DATABRICKS_HOST` and `DATABRICKS_CLIENT_ID` as environment variables,
+set `DATABRICKS_AUTH_TYPE=github-oidc`, grant the job `id-token: write`, and
+reference the matching GitHub environment. Do not mix this optional future
+configuration with the current OAuth M2M workflow. Validate the Bundle target
+and identity before permitting a deployment, and require production approval.
 
-Do not create a Databricks client-secret or PAT GitHub secret for this flow.
-After the deployment workflow is implemented, first run a validation-only
-workflow and a Databricks identity check such as `databricks current-user me`.
-Then validate the selected Bundle target before allowing a staging deployment.
-Production deployment must remain manual and wait for the `prod` environment
-approval.
+## 4. AWS OIDC for Terraform state
 
-## 4. Azure OIDC is separate and optional for Bundle deployment
+The active Terraform backend is AWS S3, not Azure Storage. The Terraform
+workflow uses GitHub OIDC to assume the configured AWS role and access the S3
+state and lock object. Keep the AWS role's trust policy scoped to the intended
+repository and GitHub environments, and grant only the required bucket/key
+permissions. Databricks OAuth M2M is a separate provider authentication flow.
 
-The direct Databricks federation above is sufficient for a Bundle deployment.
-The Terraform example uses an Azure Storage backend, so automating Terraform
-against that backend would also require a separate Azure workload identity
-federation setup:
+The Azure deployment guide is retained as reference material only; Azure is
+not the currently configured cloud for Terraform. Do not configure Azure
+backend credentials or change the active backend as part of this AWS setup.
 
-1. Create or select an Entra application/service principal for Terraform state
-   access.
-2. Add a federated credential scoped to this repository and the intended
-   GitHub environment, using GitHub's issuer and the Azure token-exchange
-   audience `api://AzureADTokenExchange`.
-3. Grant the identity `Storage Blob Data Contributor` only on the Terraform
-   state container.
-4. Provide the approved `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, and
-   `AZURE_SUBSCRIPTION_ID` identifiers to the workflow as environment
-   variables, and configure the Terraform AzureRM backend for OIDC.
+## 5. Optional local Terraform validation on Windows
 
-Do not add Azure OIDC variables or an Azure login step to a Bundle-only
-deployment job unless that job actually needs Azure APIs or Terraform state
-access. Do not store client secrets or storage keys in GitHub or this
-repository. Confirm the Azure federation subject and backend settings with the
-Azure platform owner before automating Terraform.
-
-## 5. Finish local Terraform validation on Windows
-
-The last recorded `terraform validate` attempt was blocked because Windows
-denied access to the cached Databricks provider executable. This does not
-establish that the Terraform configuration is invalid. The following
-initialization skips the remote backend, uses the committed provider lock file,
-and does not contact or change a live workspace:
+The reported GitHub Actions plan has successfully refreshed the resources and
+found no changes. For an independent local configuration check, use the
+approved AWS and Databricks authentication setup. These commands skip backend
+initialization and do not create or apply a plan:
 
 ```powershell
 Set-Location C:\Repo\DB\infra\terraform
@@ -138,44 +166,27 @@ terraform init -backend=false -lockfile=readonly
 terraform validate
 ```
 
-If `init` or `validate` again reports **Access is denied** for
-`terraform-provider-databricks`, do not disable antivirus, SmartScreen,
-AppLocker, or other execution controls, and do not run the executable from an
-unverified source. Give the exact error, provider version, and executable path
-to the Windows security/platform administrator. Ask them to verify the
-provider against the Terraform Registry and the hashes in
-`infra/terraform/.terraform.lock.hcl`, then use the organization's approved
-allowlisting or provider-mirror process. Rerun the commands above after the
-approved remediation. Keep the lock file unchanged unless a reviewed provider
-upgrade is intended.
-
 `terraform validate` checks the configuration and provider schema locally. It
-does not validate Azure permissions, remote state access, or a live deployment.
-Do not run `terraform plan` or `apply` as part of this validation-only step.
+does not validate AWS permissions, remote state access, or a live deployment.
+The workflow's successful plan is the reported verification of those
+integrations.
 
-## Setup checklist for the deployment owner
+## Follow-up checklist
 
-- [ ] Confirm `staging` and `prod` as the GitHub environment names.
-- [ ] Name the authorized production reviewer(s) and configure the `prod`
-      protection rules.
-- [ ] Confirm the workspace host and destination catalog/schema/volume for
-      each target.
-- [ ] Create and assign the Databricks deployment service principal(s), grant
-      least-privilege access, and record their application and numeric IDs.
-- [ ] Create and verify the Databricks federation policies for the exact GitHub
-      OIDC subjects and audience.
-- [ ] Add `DATABRICKS_HOST` and `DATABRICKS_CLIENT_ID` to each GitHub
-      environment.
-- [ ] Complete Windows Terraform validation, or obtain approval for an
-      organization-managed runner/provider mirror.
-- [ ] Implement the deployment workflow only after the above items are
-      confirmed; keep production manual and approval-gated.
+- [ ] Add Terraform plan summaries to GitHub Actions.
+- [ ] Add pull-request `fmt` and `validate` checks; consider a read-only plan.
+- [ ] Verify production environment approval rules and authorized reviewers.
+- [ ] Review AWS IAM and Unity Catalog permissions.
+- [ ] Keep automatic Terraform apply disabled; consider manual apply only after
+      review and approval.
+- [ ] If adding Bundle deployment, verify its environment-specific targets,
+      workspace access, authentication, and approval gates first.
 
 ## References
 
 - [Databricks: Enable workload identity federation for GitHub Actions](https://learn.microsoft.com/en-us/azure/databricks/dev-tools/auth/provider-github)
 - [Databricks: Configure a federation policy](https://learn.microsoft.com/en-us/azure/databricks/dev-tools/auth/oauth-federation-policy)
 - [GitHub: Manage deployment environments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
-- [GitHub: Configure OpenID Connect in Azure](https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-in-azure)
-- [Terraform: AzureRM backend authentication](https://developer.hashicorp.com/terraform/language/backend/azurerm)
+- [GitHub: Configure OpenID Connect in AWS](https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-in-aws)
+- [Terraform: S3 backend](https://developer.hashicorp.com/terraform/language/backend/s3)
 - [Terraform: `init`](https://developer.hashicorp.com/terraform/cli/commands/init) and [`validate`](https://developer.hashicorp.com/terraform/cli/commands/validate)

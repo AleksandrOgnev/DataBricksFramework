@@ -1,11 +1,10 @@
-# Terraform workspace bootstrap on Azure
+# Azure Terraform workspace bootstrap (reference only)
 
-This is the reference guide for an Azure Databricks workspace and an Azure
-Storage Terraform backend. The active Terraform root in this repository is now
-configured for AWS S3 state, so follow
-[Terraform workspace bootstrap on AWS](terraform-deployment-aws.md) for the
-current setup. An Azure deployment requires a separate Terraform root with
-`backend "azurerm" {}`.
+This guide is retained for a possible Azure deployment and does not describe
+the active setup. AWS is currently configured for Terraform, including the S3
+remote state backend and GitHub Actions authentication. For the current
+configuration and reported successful plan, follow
+[Terraform workspace setup on AWS](terraform-deployment-aws.md).
 
 This project uses Terraform to create the Unity Catalog foundation for three
 logical environments in one existing Azure Databricks workspace. The temporary

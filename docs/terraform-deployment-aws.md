@@ -1,9 +1,39 @@
-# Terraform workspace bootstrap on AWS
+# Terraform workspace setup on AWS
 
-Use this guide when the existing Databricks workspace is hosted on AWS. The
-current Terraform provider configuration can create Unity Catalog resources in
-the workspace, but its committed `azurerm` backend is Azure-specific and must
-not be used for an AWS deployment.
+AWS is the currently configured and validated Terraform deployment target.
+The Terraform root uses the S3 backend and manages the Unity Catalog
+development, staging, and production resources in the existing Databricks
+workspace. Azure is not the active Terraform configuration.
+
+## Current setup status
+
+The latest reported Terraform run refreshed all nine Databricks resources and
+found no differences:
+
+| Component | Status |
+| --- | --- |
+| GitHub Actions | Working |
+| AWS OIDC authentication | Working |
+| AWS S3 remote state | Working |
+| S3 state locking | Working |
+| Databricks OAuth M2M | Working |
+| Unity Catalog permissions | Working |
+| Databricks Terraform provider v1.146.0 | Working |
+| Terraform plan | No changes |
+| Automatic Terraform apply | Disabled |
+
+The three resources per environment are a catalog, schema, and managed volume.
+All nine are tracked in one Terraform state:
+
+```text
+s3://brico-terraform-state-prod/databricks-framework/platform.tfstate
+```
+
+The current workflow is manually triggered for staging or production. It
+initializes Terraform, validates the configuration, and creates a plan; it
+does not apply changes. The workflow run and plan are the evidence for this
+status. Re-run the workflow after infrastructure or provider changes to
+confirm it remains current.
 
 The initial deployment model is one AWS Databricks workspace with three
 catalog-isolated environments:
@@ -48,59 +78,37 @@ Ask the Databricks and AWS platform owners to confirm:
 The Terraform identity only needs infrastructure privileges. It should not be
 the same broad user or service principal used by normal data pipelines.
 
-## 2. Prepare the AWS remote-state backend
+## 2. AWS remote-state backend
 
-Keep Terraform state outside the repository. Ask the AWS platform owner to
-provide:
+The active Terraform root is configured to store state outside the repository
+in the following S3 location:
 
-- A dedicated private S3 bucket for Terraform state.
-- Bucket versioning, server-side encryption, restricted public access, and an
-  approved retention/lifecycle policy.
-- Least-privilege access to the state bucket for the Terraform identity.
-- A dedicated DynamoDB table for state locking if the selected Terraform
-  version requires it.
-
-Do not use an application-data bucket as the Terraform state bucket.
-
-Create an AWS-specific backend configuration outside Git. Replace the
-placeholders with the approved account values:
-
-```hcl
-bucket         = "<terraform-state-bucket>"
-key            = "databricks-framework/platform.tfstate"
-region         = "<aws-region>"
-encrypt        = true
-use_lockfile   = true
-profile        = "<approved-aws-profile>"
+```text
+s3://brico-terraform-state-prod/databricks-framework/platform.tfstate
 ```
 
-Terraform 1.10 and later support S3 native state locking through
-`use_lockfile`. If the organization standardizes on an older Terraform version,
-ask the AWS platform owner for the approved DynamoDB locking configuration and
-document the migration plan. Do not mix locking mechanisms without a reviewed
-backend migration.
+The backend enables encryption and S3 native state locking with `use_lockfile`.
+The Terraform workflow assumes an AWS role through GitHub OIDC. Keep the
+bucket private and restrict access to the state and lock objects to the
+Terraform identity. Do not use an application-data bucket for Terraform state.
 
-The AWS credentials used for the S3 backend and the Databricks credentials used
-by the Databricks provider are separate authentication flows.
+The backend configuration is in `infra/terraform/main.tf`; do not create a
+second backend root or migrate state for the current AWS deployment. AWS
+backend authentication and Databricks provider authentication are separate
+flows: GitHub OIDC provides AWS credentials, while Databricks OAuth M2M
+authenticates the provider.
 
-## 3. Use an AWS-specific Terraform backend
+## 3. Backend configuration
 
-The committed Terraform backend is:
-
-```hcl
-backend "azurerm" {}
-```
-
-An AWS deployment requires a separate Terraform root or an AWS-specific
-distribution of the root that declares:
+The active root declares the S3 backend:
 
 ```hcl
 backend "s3" {}
 ```
 
-Do not switch the backend block in place after state has been created without
-performing a reviewed `terraform init -migrate-state`. Keep the Azure and AWS
-state roots separate if both deployment variants will be maintained.
+Do not change the backend or state key without a reviewed state migration.
+The separate Azure guide is historical/reference guidance and is not the
+active backend configuration.
 
 The Databricks resources, variables, and outputs can remain the same:
 
@@ -196,23 +204,29 @@ Catalogs can share a metastore and workspace while remaining separate governed
 objects. Never use overlapping landing or checkpoint paths between
 environments.
 
-## 6. Validate and apply Terraform
+## 6. Validate and plan Terraform
 
-From the AWS-specific Terraform root:
+The GitHub Actions Terraform workflow is manually triggered, selects either
+the `staging` or `prod` GitHub environment, and runs Terraform init, validate,
+and plan. It does not run `terraform apply`. To validate locally, use the
+approved AWS and Databricks identities and run these commands from the
+Terraform root:
 
 ```powershell
-terraform init -reconfigure '-backend-config=backend.hcl'
+Set-Location C:\Repo\DB\infra\terraform
+terraform init
 terraform fmt -check -recursive .
 terraform validate
 terraform plan -out=platform.tfplan
 terraform show platform.tfplan
-terraform apply platform.tfplan
 terraform output environment_resources
 ```
 
-Review the complete plan before applying. Confirm that all changes are scoped
-to the intended metastore and existing workspace. The resources use
-`prevent_destroy`; do not remove it to simplify cleanup.
+The latest reported plan found no changes after refreshing all nine resources.
+Review any future plan before considering deployment. Automatic apply is
+disabled; any future apply should be explicitly run by an authorized operator
+after review and approval. The resources use `prevent_destroy`; do not remove
+it to simplify cleanup.
 
 ## 7. Align the framework with Terraform output
 
@@ -271,25 +285,33 @@ The starter Terraform currently creates objects but does not manage grants
 until the approved group and service-principal names are available. Do not
 enable unattended deployment before these grants are recorded and reviewed.
 
-## 9. CI/CD on AWS
+## 9. CI/CD status and next steps
 
-The deployment workflow should use separate protected GitHub environments:
+The current Terraform workflow is manually triggered and uses separate
+GitHub environments:
 
 - `staging`
 - `prod`
 
-Databricks deployment should use short-lived GitHub-to-Databricks workload
-identity federation when available. Terraform state access requires a separate
-AWS OIDC/federated-role trust relationship; do not assume Databricks federation
-also grants access to the AWS state bucket.
+The Terraform plan workflow uses AWS OIDC for S3 state access and Databricks
+OAuth M2M for the provider. These are separate authentication flows. Its
+successful plan does not enable automatic apply or deploy framework code and
+jobs; those remain separate from Terraform.
 
-The production workflow must:
+Recommended improvements, in order:
 
-1. Validate the code and generated jobs.
-2. Run `terraform validate` and create a reviewable plan.
-3. Wait for production approval before apply.
-4. Validate and deploy the `prod` Bundle target.
-5. Run a post-deployment identity or smoke check.
+1. Add Terraform plan summaries to the GitHub Actions run.
+2. Add pull-request validation with `terraform fmt`, `terraform validate`,
+   and optionally a read-only plan.
+3. Configure and verify production approval rules before any production
+   deployment automation.
+4. Review AWS IAM and Unity Catalog permissions.
+5. Consider a manually triggered Terraform apply only when infrastructure
+   changes are ready to be managed through GitHub Actions. Keep automatic
+   apply disabled unless there is a separate, approved decision to enable it.
+
+Continue to review every plan. A no-change plan is a useful baseline, not a
+guarantee that future changes are safe.
 
 ## 10. Move to separate workspaces later
 

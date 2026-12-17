@@ -2,14 +2,31 @@
 
 ## Current checkpoint
 
-- Latest completed increment: deterministic Bronze quality failure boundaries.
-- Feature commit: `81da98f` (`Harden Bronze quality failure boundaries`).
-- Latest checkpoint commit: `cb55d20` (`Synchronize implementation handoff`).
-- Remote `origin/main` includes through `0833110`; local hardening commits are
-  ready for the next explicit push.
-- Working tree should be clean before continuing.
+- Handoff updated 2026-12-17.
+- AWS is the currently configured cloud for Terraform. The Azure Terraform
+  guide is reference-only.
+- The latest reported Terraform run refreshed all nine Databricks resources
+  and found no changes. The setup status below is based on the deployment
+  owner's report; rerun the workflow after relevant configuration changes.
+- The manually triggered Terraform workflow accepts `staging` or `prod` and
+  runs init, validate, and plan. AWS OIDC, S3 remote state and locking,
+  Databricks OAuth M2M, Unity Catalog permissions, and Databricks Terraform
+  provider v1.146.0 are reported working.
+- Automatic Terraform apply is disabled. The Terraform workflow does not
+  deploy framework code or jobs.
+- All nine Terraform-managed resources share this state:
+  `s3://brico-terraform-state-prod/databricks-framework/platform.tfstate`.
+- Each of `dev`, `staging`, and `prod` has a catalog, schema, and managed
+  volume. Do not remove the `prevent_destroy` safeguards.
+- Documentation updated for this state:
+  `docs/terraform-deployment-aws.md`,
+  `docs/cicd-deployment-setup.md`, and
+  `docs/terraform-deployment.md`.
 
-## Verified
+## Previously verified framework checks
+
+These checks were completed before the Terraform status update; they were not
+rerun as part of the documentation changes:
 
 - `uv run python -m pytest tests/test_materialized_view.py tests/test_gold.py tests/test_orchestration.py`
   - 53 tests passed.
@@ -31,72 +48,56 @@
 - The opt-in live materialized-view harness is documented and previously passed
   on `DB_DEV`; it has not been rerun from this handoff checkpoint.
 
-## Next increment: protected staging/production promotion
+## Recommended next work: improve Terraform CI
 
-The local framework roadmap is complete through changed-key recomputation. The
-next step depends on deployment and governance decisions:
+The infrastructure setup and plan are working. Recommended improvements,
+ordered to add value without enabling deployment risk:
 
-1. Confirm GitHub Actions is the deployment authority and select protected
-   GitHub environment names for staging and production.
-2. Add `staging` and `prod` Databricks Bundle targets, hosts, approved
-   environment mappings, and non-secret Bundle variable names.
-3. Configure OIDC/workload identity or another approved short-lived
-   authentication method; do not add static Databricks tokens.
-4. Add a manually dispatched or release-gated workflow that validates first and
-   deploys only the selected target.
-5. Require explicit human approval for production and document rollback.
+1. Add a concise Terraform plan summary to the GitHub Actions run.
+2. Add pull-request checks for `terraform fmt` and `terraform validate`, with
+   an optional read-only plan.
+3. Configure and verify production approval rules before any deployment
+   automation.
+4. Review AWS IAM and Unity Catalog permissions.
+5. Consider a manually triggered Terraform apply only when infrastructure
+   changes are ready to be managed through GitHub Actions and the required
+   review/approval controls are in place.
 
-Do not implement or run a deployment workflow until the target hosts, identity
-model, environment names, and authorized approvers are confirmed.
+Keep automatic apply disabled unless there is a separate, explicit decision
+to enable it. Continue to review every plan; a no-change plan is a baseline,
+not a guarantee about future changes.
 
-Approved decisions as of 2026-11-30:
+## Current deployment boundaries
 
-- Deployment authority: GitHub Actions.
-- Authentication direction: direct GitHub OIDC federation to Databricks for
-  Bundle deployment; separate Azure OIDC is needed only if Terraform state is
-  accessed from automation.
-- Production trigger: manual workflow dispatch with protected environment
-  approval.
-- Static Databricks tokens are not approved.
-- Staging Bundle target: `staging` on the `DB_DEV` workspace.
-  Staging uses `alekscatalog/aleksschema/alexvolume`.
-- Production Bundle target: `prod` on the same Databricks workspace host as
-  `DB_DEV`. Production uses `prod_catalog/prod_schema/prod_vol`.
-- The staging and production Bundle targets and environment mappings are
-  implemented locally but have not been deployed.
+- Terraform changes Unity Catalog catalogs, schemas, and volumes only. It does
+  not deploy framework code or Databricks jobs.
+- Terraform state access uses AWS OIDC; the Databricks provider currently uses
+  OAuth M2M. These are separate authentication flows.
+- The Terraform plan workflow is manually triggered and does not apply.
+- A future Bundle deployment should be treated as a separate workflow with
+  environment-specific targets and explicit production approval.
+- Do not add credentials or secret values to source, documentation, or logs.
 
-Still required from the deployment owner:
-
-- confirmation of the recommended GitHub environment names `staging` and
-  `prod`, and the authorized production approver(s);
-- Databricks deployment service-principal application/numeric IDs and the
-  approved GitHub environment variable names; no Databricks client secret is
-  needed for the planned federation flow;
-- Azure identity and environment variable names only if Terraform state access
-  is automated.
-
-See [CI/CD deployment prerequisites](docs/cicd-deployment-setup.md) for the
-step-by-step setup, including recovery from the Windows Terraform provider
-execution block.
-
-Keep live deployments approval-gated. The committed CI workflow intentionally
-does not contain Databricks credentials or perform workspace mutations.
+See [AWS Terraform setup](docs/terraform-deployment-aws.md) and
+[CI/CD deployment status and next steps](docs/cicd-deployment-setup.md) for
+the current configuration and recommendations.
 
 ## Subsequent roadmap
 
-1. Add operational notifications after a deployment authority is selected.
-2. Add production-hardening decisions for identities, retention, control-table
-   publication, and support ownership.
+1. Implement Terraform plan summaries and pull-request validation.
+2. Review production approvals and least-privilege AWS/Unity Catalog access.
+3. Decide whether to add a manually triggered apply after the safeguards are
+   verified.
+4. Keep Bundle deployment, operational notifications, and production
+   hardening as separately reviewed work.
 
 ## Continuation checklist
 
-1. Run `git status --short` and confirm the repository is clean.
-2. Resolve the promotion decisions above.
-3. Commit the Bundle targets and environment mappings, then implement the
-   deployment workflow without connecting to or changing a live workspace
-   during review.
-4. Update this file with the new commit and verified commands before moving to
-   the next increment.
+1. Run `git status --short` and preserve unrelated worktree changes.
+2. For documentation-only updates, run `git diff --check`.
+3. For workflow changes, validate the YAML and inspect the resulting plan
+   behavior; do not enable apply as an incidental change.
+4. Update this file with verified results after completing the next increment.
 
 Current unblocked hardening work is complete. The deterministic tests now prove
 that a failed quality rule blocks the target write for both batch CSV Bronze
