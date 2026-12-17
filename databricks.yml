@@ -13,7 +13,6 @@ sync:
   exclude:
     - .github/**
     - .vscode/**
-    - "**/__pycache__/**"
     - docs/**
     - resources/**
     - tests/**
