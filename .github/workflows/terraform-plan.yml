@@ -38,6 +38,7 @@ jobs:
       DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
       DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
       DATABRICKS_AUTH_TYPE: oauth-m2m
+      TF_VAR_workspace_host: ${{ vars.DATABRICKS_HOST }}
 
       TF_IN_AUTOMATION: "true"
       TF_INPUT: "false"
@@ -67,4 +68,4 @@ jobs:
         run: terraform validate
 
       - name: Terraform Plan
-        run: terraform plan -input=false -lock-timeout=5m -no-color
+        run: terraform plan -var-file=ci.tfvars -input=false -lock-timeout=5m -no-color
