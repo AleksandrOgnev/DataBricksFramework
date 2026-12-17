@@ -17,6 +17,9 @@
   and validation without cloud credentials or remote-state access.
 - Local `terraform fmt -check`, backend-disabled initialization, and
   `terraform validate` passed after formatting the Terraform root.
+- The PR validation workflow has not yet run on GitHub. It triggers on pull
+  requests changing `infra/terraform/**` or either Terraform workflow; push the
+  branch and open/update a matching PR to verify the hosted run.
 - Automatic Terraform apply is disabled. The Terraform workflow does not
   deploy framework code or jobs.
 - All nine Terraform-managed resources share this state:
@@ -59,10 +62,11 @@ The infrastructure setup and plan are working, and baseline Terraform CI
 checks are in place. Recommended next steps, ordered to add value without
 enabling deployment risk:
 
-1. Configure and verify production approval rules before any deployment
+1. Push the Terraform CI changes and verify the PR validation workflow run.
+2. Configure and verify production approval rules before any deployment
    automation.
-2. Review AWS IAM and Unity Catalog permissions.
-3. Consider a manually triggered Terraform apply only when infrastructure
+3. Review AWS IAM and Unity Catalog permissions.
+4. Consider a manually triggered Terraform apply only when infrastructure
    changes are ready to be managed through GitHub Actions and the required
    review/approval controls are in place.
 
