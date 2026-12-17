@@ -146,8 +146,11 @@ databricks bundle validate --profile DEV_DB -t dev @bundleVars
 
 These example values are for validation only. Before deploying or running jobs,
 replace them with approved development paths, catalog/schema names, and
-dedicated tables. See the [CI bundle validation](../.github/workflows/ci.yml)
-for the source of the placeholder values.
+dedicated tables. The CI workflow uses these placeholders in its credentialed
+Bundle validation job, which runs only for pushes and manual dispatches on
+`main`; pull-request checks do not require Databricks credentials. See the
+[CI workflow](../.github/workflows/ci.yml) for the variable values and job
+conditions.
 
 ## References
 

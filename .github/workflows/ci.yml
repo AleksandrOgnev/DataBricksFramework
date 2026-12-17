@@ -44,8 +44,32 @@ jobs:
       - name: Check generated jobs
         run: uv run python -m databricks_metadata_etl.orchestration.generator --check
 
+  validate-bundle:
+    name: Validate Databricks Bundle
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: dev
+
+    env:
+      DATABRICKS_HOST: ${{ vars.DATABRICKS_HOST }}
+      DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
+      DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
+      DATABRICKS_AUTH_TYPE: oauth-m2m
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
       - name: Install Databricks CLI
         uses: databricks/setup-cli@main
+
+      - name: Check Databricks credentials
+        run: |
+          test -n "$DATABRICKS_HOST" || { echo "DATABRICKS_HOST is not configured in the dev environment"; exit 1; }
+          test -n "$DATABRICKS_CLIENT_ID" || { echo "DATABRICKS_CLIENT_ID is not configured in the dev environment"; exit 1; }
+          test -n "$DATABRICKS_CLIENT_SECRET" || { echo "DATABRICKS_CLIENT_SECRET is not configured in the dev environment"; exit 1; }
 
       - name: Validate Bundle
         run: >-

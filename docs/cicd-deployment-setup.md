@@ -127,6 +127,17 @@ sets `DATABRICKS_AUTH_TYPE=oauth-m2m`. The AWS role ARN is supplied through the
 `AWS_ROLE_ARN` environment variable; keep all secret values out of the
 repository and documentation.
 
+The CI workflow runs tests, lint, type checking, and generated-job checks
+without Databricks credentials on every pull request. Bundle validation runs
+as a separate job after those checks, only for pushes to `main` and manual
+dispatches on `main`; pull requests and manual runs from other branches do not
+receive Databricks credentials. Configure a GitHub environment named `dev`
+with `DATABRICKS_HOST` as a variable and `DATABRICKS_CLIENT_ID` and
+`DATABRICKS_CLIENT_SECRET` as secrets. Use a least-privilege identity scoped
+to development, and configure environment protection rules if approval is
+required before the job accesses those credentials. The dev target host and
+the environment's `DATABRICKS_HOST` must refer to the same workspace.
+
 The separate AWS OIDC workflow also uses GitHub environment variables for its
 role ARN and AWS region. It obtains short-lived AWS credentials through
 GitHub's OIDC token; this does not replace the Databricks OAuth M2M
