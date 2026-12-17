@@ -12,6 +12,11 @@
   runs init, validate, and plan. AWS OIDC, S3 remote state and locking,
   Databricks OAuth M2M, Unity Catalog permissions, and Databricks Terraform
   provider v1.146.0 are reported working.
+- The Terraform plan workflow writes a concise plan result to the GitHub Actions
+  run summary. A separate pull-request workflow checks Terraform formatting
+  and validation without cloud credentials or remote-state access.
+- Local `terraform fmt -check`, backend-disabled initialization, and
+  `terraform validate` passed after formatting the Terraform root.
 - Automatic Terraform apply is disabled. The Terraform workflow does not
   deploy framework code or jobs.
 - All nine Terraform-managed resources share this state:
@@ -48,24 +53,25 @@ rerun as part of the documentation changes:
 - The opt-in live materialized-view harness is documented and previously passed
   on `DB_DEV`; it has not been rerun from this handoff checkpoint.
 
-## Recommended next work: improve Terraform CI
+## Recommended next work: verify deployment safeguards
 
-The infrastructure setup and plan are working. Recommended improvements,
-ordered to add value without enabling deployment risk:
+The infrastructure setup and plan are working, and baseline Terraform CI
+checks are in place. Recommended next steps, ordered to add value without
+enabling deployment risk:
 
-1. Add a concise Terraform plan summary to the GitHub Actions run.
-2. Add pull-request checks for `terraform fmt` and `terraform validate`, with
-   an optional read-only plan.
-3. Configure and verify production approval rules before any deployment
+1. Configure and verify production approval rules before any deployment
    automation.
-4. Review AWS IAM and Unity Catalog permissions.
-5. Consider a manually triggered Terraform apply only when infrastructure
+2. Review AWS IAM and Unity Catalog permissions.
+3. Consider a manually triggered Terraform apply only when infrastructure
    changes are ready to be managed through GitHub Actions and the required
    review/approval controls are in place.
 
 Keep automatic apply disabled unless there is a separate, explicit decision
 to enable it. Continue to review every plan; a no-change plan is a baseline,
 not a guarantee about future changes.
+The PR checks intentionally omit remote planning because that would require
+cloud state and provider credentials; add it only after those access boundaries
+are explicitly reviewed.
 
 ## Current deployment boundaries
 
@@ -84,11 +90,10 @@ the current configuration and recommendations.
 
 ## Subsequent roadmap
 
-1. Implement Terraform plan summaries and pull-request validation.
-2. Review production approvals and least-privilege AWS/Unity Catalog access.
-3. Decide whether to add a manually triggered apply after the safeguards are
+1. Review production approvals and least-privilege AWS/Unity Catalog access.
+2. Decide whether to add a manually triggered apply after the safeguards are
    verified.
-4. Keep Bundle deployment, operational notifications, and production
+3. Keep Bundle deployment, operational notifications, and production
    hardening as separately reviewed work.
 
 ## Continuation checklist

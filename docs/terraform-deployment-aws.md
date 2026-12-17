@@ -206,11 +206,13 @@ environments.
 
 ## 6. Validate and plan Terraform
 
-The GitHub Actions Terraform workflow is manually triggered, selects either
+The GitHub Actions Terraform plan workflow is manually triggered, selects either
 the `staging` or `prod` GitHub environment, and runs Terraform init, validate,
-and plan. It does not run `terraform apply`. To validate locally, use the
-approved AWS and Databricks identities and run these commands from the
-Terraform root:
+and plan. It adds a concise plan result to the workflow summary and does not
+run `terraform apply`. A separate PR workflow runs `terraform fmt` and
+`terraform validate` without cloud credentials or remote-state access. To
+validate locally, use the approved AWS and Databricks identities and run these
+commands from the Terraform root:
 
 ```powershell
 Set-Location C:\Repo\DB\infra\terraform
@@ -300,13 +302,10 @@ jobs; those remain separate from Terraform.
 
 Recommended improvements, in order:
 
-1. Add Terraform plan summaries to the GitHub Actions run.
-2. Add pull-request validation with `terraform fmt`, `terraform validate`,
-   and optionally a read-only plan.
-3. Configure and verify production approval rules before any production
+1. Configure and verify production approval rules before any production
    deployment automation.
-4. Review AWS IAM and Unity Catalog permissions.
-5. Consider a manually triggered Terraform apply only when infrastructure
+2. Review AWS IAM and Unity Catalog permissions.
+3. Consider a manually triggered Terraform apply only when infrastructure
    changes are ready to be managed through GitHub Actions. Keep automatic
    apply disabled unless there is a separate, approved decision to enable it.
 

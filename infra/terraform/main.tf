@@ -2,10 +2,10 @@ terraform {
   required_version = ">= 1.6.0, < 2.0.0"
 
   backend "s3" {
-    bucket  = "brico-terraform-state-prod"
-    key     = "databricks-framework/platform.tfstate"
-    region  = "eu-north-1"
-    encrypt = true
+    bucket       = "brico-terraform-state-prod"
+    key          = "databricks-framework/platform.tfstate"
+    region       = "eu-north-1"
+    encrypt      = true
     use_lockfile = true
   }
 

@@ -68,4 +68,19 @@ jobs:
         run: terraform validate
 
       - name: Terraform Plan
-        run: terraform plan -var-file=ci.tfvars -input=false -lock-timeout=5m -no-color
+        run: |
+          set -o pipefail
+          terraform plan -var-file=ci.tfvars -input=false -lock-timeout=5m -no-color \
+            | tee "$RUNNER_TEMP/terraform-plan.txt"
+
+          summary=$(grep -E '^Plan: [0-9]+ to add,|^No changes\.' "$RUNNER_TEMP/terraform-plan.txt" | tail -n 1)
+          if [ -z "$summary" ]; then
+            echo "Could not extract the Terraform plan summary." >&2
+            exit 1
+          fi
+
+          {
+            echo "## Terraform plan summary"
+            echo
+            echo "$summary"
+          } >> "$GITHUB_STEP_SUMMARY"

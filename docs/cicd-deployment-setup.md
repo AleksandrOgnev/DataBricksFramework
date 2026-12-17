@@ -3,9 +3,11 @@
 AWS is the currently configured cloud for Terraform. The manually triggered
 GitHub Actions Terraform workflow accepts `staging` or `prod`, authenticates to
 AWS with OIDC for S3 state access, authenticates to Databricks with OAuth M2M,
-and runs Terraform init, validate, and plan. The latest reported run refreshed
-all nine Databricks resources and found no changes. Automatic Terraform apply
-is disabled.
+and runs Terraform init, validate, and plan. It writes the concise plan result
+to the workflow summary. A separate pull-request workflow runs `terraform fmt`
+and `terraform validate` without initializing the remote backend or using cloud
+credentials. The latest reported plan refreshed all nine Databricks resources
+and found no changes. Automatic Terraform apply is disabled.
 
 The AWS OIDC authentication workflow separately verifies the assumed AWS
 identity and Terraform state object access. A successful Terraform plan does
@@ -34,13 +36,10 @@ s3://brico-terraform-state-prod/databricks-framework/platform.tfstate
 
 ## Recommended improvements
 
-1. Add a concise plan summary to the Terraform workflow.
-2. Add pull-request validation for `terraform fmt` and `terraform validate`,
-   with an optional read-only plan.
-3. Configure and verify production approval rules before production deployment
+1. Configure and verify production approval rules before production deployment
    automation.
-4. Review AWS IAM and Unity Catalog permissions.
-5. Consider a manually triggered Terraform apply only when ready to manage
+2. Review AWS IAM and Unity Catalog permissions.
+3. Consider a manually triggered Terraform apply only when ready to manage
    changes through GitHub Actions. Keep automatic apply disabled.
 
 ## Future Bundle deployment
@@ -184,8 +183,10 @@ integrations.
 
 ## Follow-up checklist
 
-- [ ] Add Terraform plan summaries to GitHub Actions.
-- [ ] Add pull-request `fmt` and `validate` checks; consider a read-only plan.
+- [x] Add Terraform plan summaries to GitHub Actions.
+- [x] Add pull-request `fmt` and `validate` checks without cloud credentials.
+- [ ] Consider a read-only PR plan only after reviewing credential access and
+      approval boundaries.
 - [ ] Verify production environment approval rules and authorized reviewers.
 - [ ] Review AWS IAM and Unity Catalog permissions.
 - [ ] Keep automatic Terraform apply disabled; consider manual apply only after
