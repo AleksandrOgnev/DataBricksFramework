@@ -1,0 +1,64 @@
+name: Deploy Databricks Bundle
+
+# Manual only. Deploys the bundle definition; it never runs jobs or pipelines.
+# Production approval is enforced by required reviewers on the GitHub
+# "prod" environment.
+'on':
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Bundle target and GitHub environment"
+        required: true
+        type: choice
+        options:
+          - dev
+          - staging
+          - prod
+
+permissions:
+  contents: read
+
+concurrency:
+  group: databricks-bundle-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Validate and deploy bundle to ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+
+    environment: ${{ inputs.environment }}
+
+    env:
+      DATABRICKS_HOST: ${{ vars.DATABRICKS_HOST }}
+      DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
+      DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
+      DATABRICKS_AUTH_TYPE: oauth-m2m
+      BUNDLE_VAR_autoloader_definition_path: ${{ vars.AUTOLOADER_DEFINITION_PATH }}
+      BUNDLE_VAR_autoloader_source_path: ${{ vars.AUTOLOADER_SOURCE_PATH }}
+      BUNDLE_VAR_autoloader_checkpoint_location: ${{ vars.AUTOLOADER_CHECKPOINT_LOCATION }}
+      BUNDLE_VAR_autoloader_schema_location: ${{ vars.AUTOLOADER_SCHEMA_LOCATION }}
+      BUNDLE_VAR_autoloader_target_catalog: ${{ vars.AUTOLOADER_TARGET_CATALOG }}
+      BUNDLE_VAR_autoloader_target_schema: ${{ vars.AUTOLOADER_TARGET_SCHEMA }}
+      BUNDLE_VAR_autoloader_target_table: ${{ vars.AUTOLOADER_TARGET_TABLE }}
+      BUNDLE_VAR_autoloader_quality_results_table: ${{ vars.AUTOLOADER_QUALITY_RESULTS_TABLE }}
+      BUNDLE_VAR_bronze_definition_path: ${{ vars.BRONZE_DEFINITION_PATH }}
+      BUNDLE_VAR_bronze_source_path: ${{ vars.BRONZE_SOURCE_PATH }}
+      BUNDLE_VAR_bronze_target_catalog: ${{ vars.BRONZE_TARGET_CATALOG }}
+      BUNDLE_VAR_bronze_target_schema: ${{ vars.BRONZE_TARGET_SCHEMA }}
+      BUNDLE_VAR_bronze_target_table: ${{ vars.BRONZE_TARGET_TABLE }}
+      BUNDLE_VAR_bronze_state_table: ${{ vars.BRONZE_STATE_TABLE }}
+      BUNDLE_VAR_bronze_quality_results_table: ${{ vars.BRONZE_QUALITY_RESULTS_TABLE }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Databricks CLI
+        uses: databricks/setup-cli@main
+
+      - name: Validate bundle
+        run: databricks bundle validate -t ${{ inputs.environment }}
+
+      - name: Deploy bundle
+        run: databricks bundle deploy -t ${{ inputs.environment }}

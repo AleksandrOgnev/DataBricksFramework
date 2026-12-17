@@ -42,14 +42,32 @@ s3://brico-terraform-state-prod/databricks-framework/platform.tfstate
 3. Consider a manually triggered Terraform apply only when ready to manage
    changes through GitHub Actions. Keep automatic apply disabled.
 
-## Future Bundle deployment
+## Bundle deployment
 
-The current Terraform plan workflow is not a Bundle deployment workflow. If a
-GitHub Actions workflow is later added to deploy framework files and jobs,
-keep it separate from Terraform plan/apply and use the exact Bundle target
-names (`dev`, `staging`, and `prod`). Verify the workspace host, target
-catalog/schema/volume, identity, and approval policy for each environment
-before enabling deployment.
+[Databricks Bundle deployment](../.github/workflows/databricks-bundle-deploy.yml)
+is a separate manual workflow. It takes a `dev`, `staging`, or `prod` input,
+runs `databricks bundle validate -t <target>`, then
+`databricks bundle deploy -t <target>`. It never runs jobs or pipelines, and
+it is not triggered by Terraform or pushes.
+
+It authenticates with OAuth M2M through the `DATABRICKS_CLIENT_ID` and
+`DATABRICKS_CLIENT_SECRET` secrets of the matching GitHub environment. Each
+GitHub environment (`dev`, `staging`, `prod`) must also define:
+
+- Variable `DATABRICKS_HOST`.
+- Required variables: `AUTOLOADER_SOURCE_PATH`, `AUTOLOADER_CHECKPOINT_LOCATION`,
+  `AUTOLOADER_SCHEMA_LOCATION`, `AUTOLOADER_TARGET_CATALOG`,
+  `AUTOLOADER_TARGET_SCHEMA`, `AUTOLOADER_TARGET_TABLE`, `BRONZE_SOURCE_PATH`,
+  `BRONZE_TARGET_CATALOG`, `BRONZE_TARGET_SCHEMA`, `BRONZE_TARGET_TABLE`, and
+  `BRONZE_STATE_TABLE`.
+- Optional variables: `AUTOLOADER_DEFINITION_PATH`,
+  `AUTOLOADER_QUALITY_RESULTS_TABLE`, `BRONZE_DEFINITION_PATH`, and
+  `BRONZE_QUALITY_RESULTS_TABLE`. Leave them unset to use bundle defaults.
+
+Configure required reviewers on the `prod` environment so that every
+production deployment waits for approval. Confirm this in
+**Settings > Environments** before the first production run. The workflow
+cannot enforce this itself.
 
 ## 1. Create protected GitHub environments
 
@@ -191,8 +209,9 @@ integrations.
 - [ ] Review AWS IAM and Unity Catalog permissions.
 - [ ] Keep automatic Terraform apply disabled; consider manual apply only after
       review and approval.
-- [ ] If adding Bundle deployment, verify its environment-specific targets,
-      workspace access, authentication, and approval gates first.
+- [ ] Verify Bundle deployment environment variables, workspace access, and
+      `prod` required reviewers, then run the first manual deployment with
+      approval.
 
 ## References
 

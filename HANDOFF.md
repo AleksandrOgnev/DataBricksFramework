@@ -84,8 +84,9 @@ are explicitly reviewed.
 - Terraform state access uses AWS OIDC; the Databricks provider currently uses
   OAuth M2M. These are separate authentication flows.
 - The Terraform plan workflow is manually triggered and does not apply.
-- A future Bundle deployment should be treated as a separate workflow with
-  environment-specific targets and explicit production approval.
+- Bundle deployment is a separate manual workflow
+  (`.github/workflows/databricks-bundle-deploy.yml`) with environment-specific
+  targets. Production requires approval through the `prod` GitHub environment.
 - Do not add credentials or secret values to source, documentation, or logs.
 
 See [AWS Terraform setup](docs/terraform-deployment-aws.md) and
