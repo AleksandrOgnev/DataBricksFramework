@@ -60,7 +60,7 @@ variables:
 resources:
   jobs:
     bronze_autoloader:
-      name: metadata-bronze-autoloader
+      name: ${bundle.target}-metadata-bronze-autoloader
       max_concurrent_runs: 1
       tasks:
         - task_key: bronze_files
@@ -95,7 +95,7 @@ resources:
             dependencies:
               - ${workspace.file_path}
     bronze_ingestion:
-      name: metadata-bronze-ingestion
+      name: ${bundle.target}-metadata-bronze-ingestion
       max_concurrent_runs: 1
       parameters:
         - name: source_path

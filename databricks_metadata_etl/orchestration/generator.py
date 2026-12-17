@@ -171,7 +171,7 @@ def generate_job(
         job_tasks.append(entry)
 
     job: dict[str, object] = {
-        "name": f"load-group-{group.group_id}",
+        "name": f"${{bundle.target}}-load-group-{group.group_id}",
         "description": group.description,
         "max_concurrent_runs": 1,
         "queue": {"enabled": True},

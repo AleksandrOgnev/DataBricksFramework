@@ -3,7 +3,7 @@
 resources:
   jobs:
     load_group_customers_daily:
-      name: load-group-customers_daily
+      name: ${bundle.target}-load-group-customers_daily
       description: Customer and order domain, from landed customer and order files to Gold.
       max_concurrent_runs: 1
       queue:

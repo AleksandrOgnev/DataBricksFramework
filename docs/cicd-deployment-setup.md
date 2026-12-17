@@ -66,8 +66,14 @@ GitHub environment (`dev`, `staging`, `prod`) must also define:
 
 Configure required reviewers on the `prod` environment so that every
 production deployment waits for approval. Confirm this in
-**Settings > Environments** before the first production run. The workflow
-cannot enforce this itself.
+**Settings > Environments**; this approval gate was exercised for the reported
+production deployment.
+
+Bundle-managed job names include the target, for example
+`dev-metadata-bronze-autoloader`, `staging-metadata-bronze-autoloader`, and
+`prod-metadata-bronze-autoloader`. Generated load-group jobs use the same
+`${bundle.target}-` prefix. Redeploy each target to apply a job-name change;
+this code change does not rename jobs in the workspace by itself.
 
 ## 1. Create protected GitHub environments
 

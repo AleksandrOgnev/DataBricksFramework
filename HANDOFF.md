@@ -3,6 +3,12 @@
 ## Current checkpoint
 
 - Handoff updated 2026-12-17.
+- The repository owner reports that the Bundle was successfully deployed via
+  GitHub Actions to `dev`, `staging`, and `prod`; the production environment
+  paused for confirmation before proceeding.
+- Bundle-managed job names are being updated to include `${bundle.target}`.
+  The generator and static job definitions have changed locally, but the
+  workspace will show the new names only after redeploying each target.
 - AWS is the currently configured cloud for Terraform. The Azure Terraform
   guide is reference-only.
 - The latest reported Terraform run refreshed all nine Databricks resources

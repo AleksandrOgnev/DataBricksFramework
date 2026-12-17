@@ -4,6 +4,10 @@
 
 Implemented:
 
+- **Environment-identifiable Bundle jobs.** Resource names include the
+  `${bundle.target}` prefix so jobs deployed to the shared workspace are
+  distinguishable as `dev-`, `staging-`, or `prod-` jobs. Redeploy each target
+  to apply this naming change.
 - **Increment 1, load groups and generated jobs.** On 2026-11-29 the Bundle
   was deployed to `dev` and `load-group-customers_daily` ran twice on
   Serverless, both runs `SUCCESS` on all six tasks. Run 1 loaded a landed

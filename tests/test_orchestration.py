@@ -136,6 +136,7 @@ def test_generated_job_skips_only_dependents_and_deploys_triggers_paused():
     document = generate_job(test_group, build_graph(test_group, DEFINITIONS), [DEV], LAYOUT)
 
     job = document["resources"]["jobs"]["load_group_customers_daily"]
+    assert job["name"] == "${bundle.target}-load-group-customers_daily"
     silver = job["tasks"][1]
     assert silver["depends_on"] == [{"task_key": "customers_autoloader_ingest"}]
     assert silver["run_if"] == "ALL_SUCCESS"
