@@ -68,7 +68,21 @@ The infrastructure setup and plan are working, and baseline Terraform CI
 checks are in place. Recommended next steps, ordered to add value without
 enabling deployment risk:
 
-1. Push the Terraform CI changes and verify the PR validation workflow run.
+1. Verify the Terraform pull-request validation in GitHub Actions:
+   - Push the Terraform CI changes to a branch and open a pull request against
+     `main` (or update an existing pull request with those changes).
+   - Ensure the pull request changes a file under `infra/terraform/` or either
+     `.github/workflows/terraform-plan.yml` or
+     `.github/workflows/terraform-validate.yml`; these are the workflow's path
+     filters, so unrelated pull requests do not start this check.
+   - In the pull request's **Checks** tab or the repository's **Actions** tab,
+     confirm **Terraform Validation** completes successfully. It checks
+     formatting with `terraform fmt -check -recursive .`, initializes the
+     providers without a remote backend, and runs `terraform validate`.
+   - If it fails, inspect the failing step, fix the configuration, push the
+     correction, and confirm the pull-request check passes on the new commit.
+     This workflow uses no cloud credentials and does not create a Terraform
+     plan or apply infrastructure changes.
 2. Configure and verify production approval rules before any deployment
    automation.
 3. Review AWS IAM and Unity Catalog permissions.
