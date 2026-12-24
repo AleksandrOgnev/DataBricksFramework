@@ -34,7 +34,6 @@ jobs:
       DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
       DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
       DATABRICKS_AUTH_TYPE: oauth-m2m
-      BUNDLE_VAR_autoloader_definition_path: ${{ vars.AUTOLOADER_DEFINITION_PATH }}
       BUNDLE_VAR_autoloader_source_path: ${{ vars.AUTOLOADER_SOURCE_PATH }}
       BUNDLE_VAR_autoloader_checkpoint_location: ${{ vars.AUTOLOADER_CHECKPOINT_LOCATION }}
       BUNDLE_VAR_autoloader_schema_location: ${{ vars.AUTOLOADER_SCHEMA_LOCATION }}
@@ -42,7 +41,6 @@ jobs:
       BUNDLE_VAR_autoloader_target_schema: ${{ vars.AUTOLOADER_TARGET_SCHEMA }}
       BUNDLE_VAR_autoloader_target_table: ${{ vars.AUTOLOADER_TARGET_TABLE }}
       BUNDLE_VAR_autoloader_quality_results_table: ${{ vars.AUTOLOADER_QUALITY_RESULTS_TABLE }}
-      BUNDLE_VAR_bronze_definition_path: ${{ vars.BRONZE_DEFINITION_PATH }}
       BUNDLE_VAR_bronze_source_path: ${{ vars.BRONZE_SOURCE_PATH }}
       BUNDLE_VAR_bronze_target_catalog: ${{ vars.BRONZE_TARGET_CATALOG }}
       BUNDLE_VAR_bronze_target_schema: ${{ vars.BRONZE_TARGET_SCHEMA }}
@@ -56,6 +54,18 @@ jobs:
 
       - name: Install Databricks CLI
         uses: databricks/setup-cli@main
+
+      - name: Set optional definition paths
+        env:
+          AUTOLOADER_DEFINITION_PATH: ${{ vars.AUTOLOADER_DEFINITION_PATH }}
+          BRONZE_DEFINITION_PATH: ${{ vars.BRONZE_DEFINITION_PATH }}
+        run: |
+          if [[ -n "$AUTOLOADER_DEFINITION_PATH" ]]; then
+            printf 'BUNDLE_VAR_autoloader_definition_path=%s\n' "$AUTOLOADER_DEFINITION_PATH" >> "$GITHUB_ENV"
+          fi
+          if [[ -n "$BRONZE_DEFINITION_PATH" ]]; then
+            printf 'BUNDLE_VAR_bronze_definition_path=%s\n' "$BRONZE_DEFINITION_PATH" >> "$GITHUB_ENV"
+          fi
 
       - name: Validate bundle
         run: databricks bundle validate -t ${{ inputs.environment }}

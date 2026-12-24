@@ -167,6 +167,58 @@ to development, and configure environment protection rules if approval is
 required before the job accesses those credentials. The dev target host and
 the environment's `DATABRICKS_HOST` must refer to the same workspace.
 
+### Repair and redeploy the CI-managed dev Bundle
+
+The manual **Deploy Databricks Bundle** workflow authenticates with the
+`DATABRICKS_CLIENT_ID` and `DATABRICKS_CLIENT_SECRET` in the selected GitHub
+environment. To update the existing CI-owned dev deployment, use the same
+`dev` environment and the same CI service-principal credentials that own that
+deployment. Do not use a personal Databricks profile for this redeploy.
+
+In **Settings > Environments > dev > Environment variables**, configure these
+Bundle variables. Use a CI-specific target and checkpoint so the CI copy does
+not share writable state with a personal smoke-test job:
+
+| Variable | Value |
+| --- | --- |
+| `AUTOLOADER_SOURCE_PATH` | `/Volumes/framework_dev/etl/files/landing/customers/` |
+| `AUTOLOADER_CHECKPOINT_LOCATION` | `/Volumes/framework_dev/etl/files/_framework/ci_customers_autoloader/checkpoint` |
+| `AUTOLOADER_SCHEMA_LOCATION` | `/Volumes/framework_dev/etl/files/_framework/ci_customers_autoloader/schema` |
+| `AUTOLOADER_TARGET_CATALOG` | `framework_dev` |
+| `AUTOLOADER_TARGET_SCHEMA` | `etl` |
+| `AUTOLOADER_TARGET_TABLE` | `brz_customers_autoloader_ci_smoke` |
+| `BRONZE_SOURCE_PATH` | `/Volumes/framework_dev/etl/files/landing/customers/` |
+| `BRONZE_TARGET_CATALOG` | `framework_dev` |
+| `BRONZE_TARGET_SCHEMA` | `etl` |
+| `BRONZE_TARGET_TABLE` | `brz_customers_ci_batch_smoke` |
+| `BRONZE_STATE_TABLE` | `brz_customers_ci_batch_smoke_state` |
+
+The target tables must be unused and distinct from any personal test targets.
+Keep the checkpoint and schema locations separate and durable. These are
+non-secret values; do not change or copy credentials while configuring them.
+Keep `AUTOLOADER_DEFINITION_PATH` and `BRONZE_DEFINITION_PATH` unset to use the
+Bundle defaults. The workflow omits these overrides when unset, preserving
+the default workspace paths instead of passing empty strings. Quality-results
+table variables are optional and may remain unset.
+
+After the workflow change is merged to `main` and the `dev` variables are
+configured:
+
+1. Confirm the existing `DATABRICKS_CLIENT_ID` secret belongs to the CI service
+   principal that owns the deployment. Never print or paste the secret value.
+2. Open **Actions > Deploy Databricks Bundle > Run workflow**, select branch
+   `main` and environment `dev`, then start the workflow.
+3. Confirm **Validate bundle** and **Deploy bundle** both succeed. This updates
+   the CI-owned Bundle deployment; it does not start the Auto Loader job.
+4. In Databricks Jobs, inspect the CI-owned `dev-metadata-bronze-autoloader`
+   task parameters and confirm the Volume source, checkpoint, schema, and
+   target values before manually running it.
+
+Do not run the old CI job while its parameters are empty or point at the former
+catalog. Bundle deployments are identity-scoped in development mode, so a
+redeploy with a personal profile can create or update a different copy rather
+than repairing the CI-owned one.
+
 The separate AWS OIDC workflow also uses GitHub environment variables for its
 role ARN and AWS region. It obtains short-lived AWS credentials through
 GitHub's OIDC token; this does not replace the Databricks OAuth M2M
