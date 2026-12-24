@@ -110,10 +110,10 @@ def test_environment_maps_targets_sources_and_model_inputs():
 
     resolved = resolve_document(document, DEV)
 
-    assert resolved["source"]["object"] == "alekscatalog.aleksschema.slv_customers"
+    assert resolved["source"]["object"] == "framework_dev.etl.slv_customers"
     assert resolved["target"]["table"] == "gld_customer_summary"
     assert resolved["transformations"][0]["parameters"]["inputs"] == {
-        "orders": "alekscatalog.aleksschema.slv_orders"
+        "orders": "framework_dev.etl.slv_orders"
     }
     with pytest.raises(EnvironmentConfigurationError, match="does not map logical schema"):
         DEV.physical_table("other_catalog.silver.customers")

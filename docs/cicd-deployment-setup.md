@@ -36,9 +36,13 @@ s3://brico-terraform-state-prod/databricks-framework/platform.tfstate
 
 ## Recommended improvements
 
-1. Configure and verify production approval rules before production deployment
-   automation.
-2. Review AWS IAM and Unity Catalog permissions.
+1. Production approval safeguards were confirmed by the repository owner on
+   2026-12-20: only authorized reviewers are configured, self-review is
+   prevented, deployments are restricted to `main`, and administrator bypass
+   is disabled. The repository owner also confirmed that the `prod` environment
+   supplies variables and secrets to deployment.
+2. The repository owner confirmed that AWS IAM and Unity Catalog permissions
+   were reviewed on 2026-12-20.
 3. Consider a manually triggered Terraform apply only when ready to manage
    changes through GitHub Actions. Keep automatic apply disabled.
 
@@ -64,9 +68,11 @@ GitHub environment (`dev`, `staging`, `prod`) must also define:
   `AUTOLOADER_QUALITY_RESULTS_TABLE`, `BRONZE_DEFINITION_PATH`, and
   `BRONZE_QUALITY_RESULTS_TABLE`. Leave them unset to use bundle defaults.
 
-Configure required reviewers on the `prod` environment so that every
-production deployment waits for approval. Confirm this in
-**Settings > Environments**; this approval gate was exercised for the reported
+The repository owner confirmed that the `prod` environment has authorized
+required reviewers, prevents self-review, and restricts deployments to `main`
+(2026-12-20), and later confirmed that administrator bypass is disabled. The
+repository owner also confirmed that the `prod` environment supplies variables
+and secrets to deployment. The approval gate was exercised for the reported
 production deployment.
 
 Bundle-managed job names include the target, for example
@@ -211,13 +217,19 @@ integrations.
 - [x] Add pull-request `fmt` and `validate` checks without cloud credentials.
 - [ ] Consider a read-only PR plan only after reviewing credential access and
       approval boundaries.
-- [ ] Verify production environment approval rules and authorized reviewers.
-- [ ] Review AWS IAM and Unity Catalog permissions.
+- [x] Verify `prod` required reviewers, self-review prevention, and `main`
+      branch restriction (confirmed by the repository owner on 2026-12-20).
+- [x] Disable administrator bypass for `prod` (confirmed by the repository
+      owner on 2026-12-20).
+- [x] Confirm the `prod` environment supplies variables and secrets to Bundle
+      deployment (confirmed by the repository owner on 2026-12-20).
+- [x] Review AWS IAM and Unity Catalog permissions (confirmed by the repository
+      owner on 2026-12-20).
 - [ ] Keep automatic Terraform apply disabled; consider manual apply only after
       review and approval.
-- [ ] Verify Bundle deployment environment variables, workspace access, and
-      `prod` required reviewers, then run the first manual deployment with
-      approval.
+- [x] Complete a manual Bundle deployment to `prod`; the approval gate was
+      exercised and the deployment succeeded.
+- [ ] Verify Bundle deployment environment variables and workspace access.
 
 ## References
 

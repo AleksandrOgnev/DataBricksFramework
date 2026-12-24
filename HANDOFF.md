@@ -2,13 +2,14 @@
 
 ## Current checkpoint
 
-- Handoff updated 2026-12-17.
+- Handoff updated 2026-12-20.
 - The repository owner reports that the Bundle was successfully deployed via
   GitHub Actions to `dev`, `staging`, and `prod`; the production environment
-  paused for confirmation before proceeding.
-- Bundle-managed job names are being updated to include `${bundle.target}`.
-  The generator and static job definitions have changed locally, but the
-  workspace will show the new names only after redeploying each target.
+  paused for confirmation before proceeding. The production deployment
+  completed successfully, as did a subsequent production redeployment.
+- The Bundle was redeployed successfully to `dev`, `staging`, and `prod`
+  from the commit updating job names to include `${bundle.target}`. Actual
+  job names in the Databricks workspace have not been independently checked.
 - AWS is the currently configured cloud for Terraform. The Azure Terraform
   guide is reference-only.
 - The latest reported Terraform run refreshed all nine Databricks resources
@@ -23,9 +24,9 @@
   and validation without cloud credentials or remote-state access.
 - Local `terraform fmt -check`, backend-disabled initialization, and
   `terraform validate` passed after formatting the Terraform root.
-- The PR validation workflow has not yet run on GitHub. It triggers on pull
-  requests changing `infra/terraform/**` or either Terraform workflow; push the
-  branch and open/update a matching PR to verify the hosted run.
+- The Terraform PR validation workflow passed on GitHub (reported 2026-12-20).
+  It triggers on pull requests changing `infra/terraform/**` or either
+  Terraform workflow.
 - Automatic Terraform apply is disabled. The Terraform workflow does not
   deploy framework code or jobs.
 - All nine Terraform-managed resources share this state:
@@ -68,24 +69,26 @@ The infrastructure setup and plan are working, and baseline Terraform CI
 checks are in place. Recommended next steps, ordered to add value without
 enabling deployment risk:
 
-1. Verify the Terraform pull-request validation in GitHub Actions:
-   - Push the Terraform CI changes to a branch and open a pull request against
-     `main` (or update an existing pull request with those changes).
-   - Ensure the pull request changes a file under `infra/terraform/` or either
-     `.github/workflows/terraform-plan.yml` or
-     `.github/workflows/terraform-validate.yml`; these are the workflow's path
-     filters, so unrelated pull requests do not start this check.
-   - In the pull request's **Checks** tab or the repository's **Actions** tab,
-     confirm **Terraform Validation** completes successfully. It checks
-     formatting with `terraform fmt -check -recursive .`, initializes the
-     providers without a remote backend, and runs `terraform validate`.
-   - If it fails, inspect the failing step, fix the configuration, push the
-     correction, and confirm the pull-request check passes on the new commit.
-     This workflow uses no cloud credentials and does not create a Terraform
-     plan or apply infrastructure changes.
-2. Configure and verify production approval rules before any deployment
-   automation.
-3. Review AWS IAM and Unity Catalog permissions.
+1. **Done — Terraform pull-request validation passed** in GitHub Actions
+   (reported 2026-12-20). The check covers formatting, backend-disabled
+   initialization, and `terraform validate`; it does not create a plan or
+   apply infrastructure changes.
+2. **Done — production Bundle approval safeguards verified**, as confirmed by
+   the repository owner on 2026-12-20: only authorized reviewers are
+   configured, self-review is prevented, and deployments are restricted to
+   `main`; administrator bypass is disabled for `prod`. The reported
+   production Bundle deployment paused for approval and subsequently completed
+   successfully. The repository owner also confirmed that the `prod`
+   environment supplies variables and secrets to deployment.
+   - **Terraform apply approval verification: Not applicable yet (pending
+     workflow implementation).** When an apply workflow is implemented, verify
+     its job explicitly uses the protected `prod` environment. A plan-only
+     workflow does not change infrastructure and cannot verify the apply
+     approval gate.
+   - See [protected GitHub environment setup](docs/cicd-deployment-setup.md)
+     for the repository configuration guidance.
+3. **Done — AWS IAM and Unity Catalog permissions reviewed**, as confirmed by
+   the repository owner on 2026-12-20.
 4. Consider a manually triggered Terraform apply only when infrastructure
    changes are ready to be managed through GitHub Actions and the required
    review/approval controls are in place.
@@ -115,11 +118,12 @@ the current configuration and recommendations.
 
 ## Subsequent roadmap
 
-1. Review production approvals and least-privilege AWS/Unity Catalog access.
-2. Decide whether to add a manually triggered apply after the safeguards are
-   verified.
-3. Keep Bundle deployment, operational notifications, and production
-   hardening as separately reviewed work.
+1. Verify administrator-bypass and production-only credential settings if
+   required by policy.
+2. Consider operational notifications and monitoring as separately reviewed
+   framework work.
+3. Decide whether to add a manually triggered apply when infrastructure
+   changes are ready and the safeguards are verified.
 
 ## Continuation checklist
 

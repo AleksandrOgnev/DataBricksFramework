@@ -238,7 +238,7 @@ targets:
           trigger:
             pause_status: PAUSED
             file_arrival:
-              url: /Volumes/alekscatalog/aleksschema/alexvolume/landing/
+              url: /Volumes/framework_dev/etl/files/landing/
   prod:
     resources:
       jobs:

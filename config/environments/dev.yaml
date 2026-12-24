@@ -7,32 +7,32 @@ name: dev
 # layer gets a table prefix to keep Bronze, Silver, and Gold names distinct.
 schemas:
   example_catalog.bronze:
-    schema: alekscatalog.aleksschema
+    schema: framework_dev.etl
     table_prefix: brz_
   example_catalog.silver:
-    schema: alekscatalog.aleksschema
+    schema: framework_dev.etl
     table_prefix: slv_
   example_catalog.gold:
-    schema: alekscatalog.aleksschema
+    schema: framework_dev.etl
     table_prefix: gld_
 
 # Run log, quality results, and per-pipeline progress tables.
-control_schema: alekscatalog.aleksschema
+control_schema: framework_dev.etl
 
 # Auto Loader checkpoints and schema locations: <storage_root>/<pipeline_id>/...
-storage_root: /Volumes/alekscatalog/aleksschema/alexvolume/_framework
+storage_root: /Volumes/framework_dev/etl/files/_framework
 
 # connection_ref -> landing location for file sources.
 connections:
-  customer_landing_path: /Volumes/alekscatalog/aleksschema/alexvolume/landing/customers/
-  order_landing_path: /Volumes/alekscatalog/aleksschema/alexvolume/landing/orders/
+  customer_landing_path: /Volumes/framework_dev/etl/files/landing/customers/
+  order_landing_path: /Volumes/framework_dev/etl/files/landing/orders/
 
 # One trigger per load group. Deployed paused unless paused: false is reviewed in.
 # File arrival checks subdirectories, so landing/ covers customers/ and orders/.
 triggers:
   customers_daily:
     file_arrival:
-      url: /Volumes/alekscatalog/aleksschema/alexvolume/landing/
+      url: /Volumes/framework_dev/etl/files/landing/
 
 # Job-level settings for every generated load-group job. Serverless sizes
 # compute automatically; STANDARD costs less but starts in about 4-6 minutes.
