@@ -25,6 +25,7 @@ import yaml
 from databricks_metadata_etl.metadata import MetadataManager, PipelineDefinition
 from databricks_metadata_etl.orchestration.environment import (
     EnvironmentConfig,
+    EnvironmentConfigurationError,
     load_environment,
 )
 from databricks_metadata_etl.orchestration.graph import (
@@ -117,7 +118,10 @@ def validate_environment(
         targets[target] = task.pipeline_id
         source = task.definition.document["source"]
         if task.definition.target_layer == "bronze" and isinstance(source, Mapping):
-            environment.connection(str(source["connection_ref"]))
+            try:
+                environment.source_location(source)
+            except EnvironmentConfigurationError as exc:
+                raise LoadGroupError(f"{task.pipeline_id}: {exc}") from exc
     trigger = environment.triggers.get(group.group_id)
     if trigger is not None:
         _trigger(trigger, environment.name, group.group_id)

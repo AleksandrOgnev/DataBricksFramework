@@ -1,31 +1,30 @@
-# Production environment on the approved production catalog, schema, and volume.
+# Production environment on the Terraform-managed framework_prod catalog.
 # The file name matches the Databricks Bundle target.
 # Contains locations only; never credentials.
 name: prod
 
 schemas:
   example_catalog.bronze:
-    schema: prod_catalog.prod_schema
+    schema: framework_prod.etl
     table_prefix: brz_
   example_catalog.silver:
-    schema: prod_catalog.prod_schema
+    schema: framework_prod.etl
     table_prefix: slv_
   example_catalog.gold:
-    schema: prod_catalog.prod_schema
+    schema: framework_prod.etl
     table_prefix: gld_
 
-control_schema: prod_catalog.prod_schema
+control_schema: framework_prod.etl
 
-storage_root: /Volumes/prod_catalog/prod_schema/prod_vol/_framework
+storage_root: /Volumes/framework_prod/etl/files/_framework
 
-connections:
-  customer_landing_path: /Volumes/prod_catalog/prod_schema/prod_vol/landing/customers/
-  order_landing_path: /Volumes/prod_catalog/prod_schema/prod_vol/landing/orders/
+# File sources with connection_ref: landing read <landing_root>/<source.path>.
+landing_root: /Volumes/framework_prod/etl/files/landing
 
 triggers:
   customers_daily:
     file_arrival:
-      url: /Volumes/prod_catalog/prod_schema/prod_vol/landing/
+      url: /Volumes/framework_prod/etl/files/landing/
 
 job_settings:
   performance_target: PERFORMANCE_OPTIMIZED

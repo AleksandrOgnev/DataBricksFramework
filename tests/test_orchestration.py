@@ -119,6 +119,46 @@ def test_environment_maps_targets_sources_and_model_inputs():
         DEV.physical_table("other_catalog.silver.customers")
 
 
+@pytest.mark.parametrize("name", ["dev", "staging", "prod"])
+def test_file_sources_resolve_under_each_environments_own_landing_root(name):
+    environment = load_environment(ROOT / "config" / "environments" / f"{name}.yaml")
+    source = DEFINITIONS["customers_autoloader_ingest"][1].document["source"]
+
+    assert environment.source_location(source) == (
+        f"/Volumes/framework_{name}/etl/files/landing/customers/"
+    )
+    assert environment.physical_table("example_catalog.bronze.customers") == (
+        f"framework_{name}.etl.brz_customers"
+    )
+
+
+@pytest.mark.parametrize(
+    "path", [None, "", "/customers/", "../customers/", "a/./b", "a//b", "<placeholder>", "s3://b/c"]
+)
+def test_landing_path_must_stay_under_the_landing_root(path):
+    with pytest.raises(EnvironmentConfigurationError, match="relative to landing_root"):
+        DEV.source_location({"connection_ref": "landing", "path": path})
+
+
+def test_other_connection_references_must_still_be_mapped():
+    source = {"connection_ref": "partner_drop", "path": "customers/"}
+    with pytest.raises(EnvironmentConfigurationError, match="does not map connection_ref"):
+        DEV.source_location(source)
+
+    mapped = replace(DEV, connections={"partner_drop": "s3://partner/customers/"})
+    assert mapped.source_location(source) == "s3://partner/customers/"
+
+
+def test_generation_fails_when_an_environment_has_no_landing_root():
+    test_group = group("customers_autoloader_ingest")
+    tasks = build_graph(test_group, DEFINITIONS)
+
+    with pytest.raises(LoadGroupError, match="customers_autoloader_ingest.*landing_root"):
+        validate_environment(
+            test_group, tasks, replace(DEV, landing_root=""), LAYOUT.schema_path
+        )
+
+
 def test_environment_rejects_targets_that_collide_after_mapping():
     shared = SchemaMapping("alekscatalog", "aleksschema")
     environment = replace(DEV, schemas={**DEV.schemas, "example_catalog.bronze": shared,

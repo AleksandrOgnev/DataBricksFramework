@@ -58,6 +58,12 @@ target resolves differently by environment. Prefer a validated environment
 mapping at publication time rather than arbitrary string interpolation in
 runtime SQL.
 
+File sources follow the same rule. With `connection_ref: landing`,
+`source.path` is relative to the environment's `landing_root`, so one
+definition works in every environment. Other references are mapped in the
+environment's `connections`. See
+[orchestration.md](./orchestration.md#environments).
+
 ### Incremental progress is source-scoped
 
 State is keyed logically by environment, pipeline, and source. A serialized

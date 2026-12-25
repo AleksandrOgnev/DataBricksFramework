@@ -22,10 +22,8 @@ control_schema: framework_dev.etl
 # Auto Loader checkpoints and schema locations: <storage_root>/<pipeline_id>/...
 storage_root: /Volumes/framework_dev/etl/files/_framework
 
-# connection_ref -> landing location for file sources.
-connections:
-  customer_landing_path: /Volumes/framework_dev/etl/files/landing/customers/
-  order_landing_path: /Volumes/framework_dev/etl/files/landing/orders/
+# File sources with connection_ref: landing read <landing_root>/<source.path>.
+landing_root: /Volumes/framework_dev/etl/files/landing
 
 # One trigger per load group. Deployed paused unless paused: false is reviewed in.
 # File arrival checks subdirectories, so landing/ covers customers/ and orders/.

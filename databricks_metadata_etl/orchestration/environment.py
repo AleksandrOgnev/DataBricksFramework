@@ -2,9 +2,9 @@
 
 Pipeline metadata is environment-independent (for example
 ``example_catalog.silver.customers``). An environment file maps each logical
-``catalog.schema`` to a physical schema and optional table prefix, and maps
-``connection_ref`` values to file locations. Only references and locations are
-configured here; never credentials.
+``catalog.schema`` to a physical schema and optional table prefix, and sets the
+``landing_root`` that file sources are resolved under. Only references and
+locations are configured here; never credentials.
 """
 
 from __future__ import annotations
@@ -19,9 +19,12 @@ from databricks_metadata_etl.metadata.errors import MetadataError
 from databricks_metadata_etl.metadata.loader import MetadataLoader
 
 _IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+# Reserved connection_ref: source.path is relative to the environment's landing_root.
+LANDING_CONNECTION = "landing"
+_RELATIVE_PATH = re.compile(r"^(?:[A-Za-z0-9_.=-]+/)*[A-Za-z0-9_.=-]+/?$")
 _ENVIRONMENT_KEYS = {
     "name", "schemas", "control_schema", "control_table_prefix", "storage_root",
-    "connections", "triggers", "job_settings",
+    "landing_root", "connections", "triggers", "job_settings",
 }
 _JOB_SETTINGS = {"performance_target": {"PERFORMANCE_OPTIMIZED", "STANDARD"}}
 
@@ -50,6 +53,7 @@ class EnvironmentConfig:
     triggers: Mapping[str, Mapping[str, object]]
     control_table_prefix: str = ""
     job_settings: Mapping[str, str] = field(default_factory=dict)
+    landing_root: str = ""
 
     def physical_table(self, logical: str) -> str:
         """Map ``catalog.schema.table`` to its physical three-part name."""
@@ -79,6 +83,30 @@ class EnvironmentConfig:
             raise EnvironmentConfigurationError(
                 f"environment {self.name!r} does not map connection_ref {connection_ref!r}"
             ) from None
+
+    def source_location(self, source: Mapping[str, object]) -> str:
+        """Resolve a file source to its physical location in this environment.
+
+        ``connection_ref: landing`` appends the relative ``source.path`` to
+        ``landing_root``. Any other reference must be mapped in ``connections``.
+        """
+        connection_ref = str(source["connection_ref"])
+        if connection_ref != LANDING_CONNECTION:
+            return self.connection(connection_ref)
+        if not self.landing_root:
+            raise EnvironmentConfigurationError(
+                f"environment {self.name!r} does not define landing_root"
+            )
+        path = source.get("path")
+        if (
+            not isinstance(path, str)
+            or not _RELATIVE_PATH.fullmatch(path)
+            or {".", ".."} & set(path.split("/"))
+        ):
+            raise EnvironmentConfigurationError(
+                f"source path {path!r} must be relative to landing_root, for example 'customers/'"
+            )
+        return f"{self.landing_root}/{path}"
 
 
 def load_environment(path: Path) -> EnvironmentConfig:
@@ -137,12 +165,24 @@ def load_environment(path: Path) -> EnvironmentConfig:
             f"{path.name}: storage_root must be a Unity Catalog Volume path"
         )
 
+    landing_root = document.get("landing_root", "")
+    if not isinstance(landing_root, str) or (
+        landing_root and not landing_root.startswith("/Volumes/")
+    ):
+        raise EnvironmentConfigurationError(
+            f"{path.name}: landing_root must be a Unity Catalog Volume path"
+        )
+
     connections = document.get("connections", {})
     if not isinstance(connections, Mapping) or not all(
         isinstance(key, str) and isinstance(value, str) and value
         for key, value in connections.items()
     ):
         raise EnvironmentConfigurationError(f"{path.name}: connections must map names to paths")
+    if LANDING_CONNECTION in connections:
+        raise EnvironmentConfigurationError(
+            f"{path.name}: connection {LANDING_CONNECTION!r} is reserved; set landing_root instead"
+        )
 
     triggers = document.get("triggers", {})
     if not isinstance(triggers, Mapping) or not all(
@@ -170,6 +210,7 @@ def load_environment(path: Path) -> EnvironmentConfig:
         cast(Mapping[str, Mapping[str, object]], dict(triggers)),
         control_prefix,
         cast(Mapping[str, str], dict(job_settings)),
+        landing_root.rstrip("/"),
     )
 
 

@@ -2,7 +2,7 @@
   "metadata_schema_version": "1.0",
   "pipeline": {
     "id": "customers_autoloader_ingest",
-    "definition_version": "1.0.0",
+    "definition_version": "1.1.0",
     "name": "Customer Auto Loader ingestion",
     "description": "Discover and merge incremental customer CSV files into Bronze.",
     "owner": "data-platform",
@@ -12,8 +12,8 @@
   "source": {
     "id": "customer_landing",
     "type": "csv",
-    "connection_ref": "customer_landing_path",
-    "path": "<environment-resolved-landing-path>",
+    "connection_ref": "landing",
+    "path": "customers/",
     "columns": [
       {"name": "customer_id", "type": "string"},
       {"name": "name", "type": "string"},

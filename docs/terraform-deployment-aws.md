@@ -243,14 +243,15 @@ For each environment:
 - Map each layer to the output `schema_name`.
 - Set `control_schema` to the same output `schema_name`.
 - Set `storage_root` to the output `framework_root`.
-- Set connections and file-arrival triggers to that environment's landing
-  paths.
+- Set `landing_root` to the output `volume_path` followed by `/landing`, and the
+  file-arrival triggers to that folder.
 
 For example, staging should use:
 
 ```yaml
 control_schema: framework_staging.etl
 storage_root: /Volumes/framework_staging/etl/files/_framework
+landing_root: /Volumes/framework_staging/etl/files/landing
 ```
 
 Keep credentials out of environment YAML.

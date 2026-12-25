@@ -142,12 +142,40 @@ Metadata keeps logical names such as `example_catalog.silver.customers`.
 | `control_schema` | Location of quality results, the run log, its views, and per-pipeline progress tables (`_progress_<pipeline_id>`). Each pipeline has its own progress table, so parallel tasks never update a shared table. |
 | `control_table_prefix` | Optional prefix for those control tables and views, for a shared schema. |
 | `storage_root` | Volume path for Auto Loader state: `<root>/<pipeline_id>/checkpoint` and `/schema`. |
-| `connections` | `connection_ref` to landing location. Locations only; never credentials. |
+| `landing_root` | Volume folder for landed files. A source with `connection_ref: landing` reads `<landing_root>/<source.path>`. |
+| `connections` | Optional. Maps any other `connection_ref` to a location outside `landing_root`. Locations only; never credentials. |
 | `triggers` | One trigger per group: `file_arrival`, `table_update`, or `schedule`. Triggers deploy **paused**; enabling one requires a reviewed `paused: false` change or an operator action. |
 | `job_settings` | Job-level settings for every generated job. Currently `performance_target`: `PERFORMANCE_OPTIMIZED` (default, fast start) or `STANDARD` (cheaper, slower start). |
 
 The environment file name must match the Bundle target. The task runner loads
-`config/environments/${bundle.target}.yaml`.
+`config/environments/${bundle.target}.yaml`. The catalogs, schemas, and volumes
+must match the Terraform `environment_resources` output.
+
+### Add a table
+
+No GitHub variable, Bundle variable, or environment file changes are needed
+for files that land under `landing_root`:
+
+1. Copy an existing definition, such as
+   [customers-bronze-autoloader.json](../config/metadata/examples/customers-bronze-autoloader.json),
+   in the same folder. Give it a new pipeline ID, target table, keys, and
+   columns, and point its source to the landing subfolder:
+
+   ```json
+   "source": {
+     "id": "product_landing",
+     "type": "csv",
+     "connection_ref": "landing",
+     "path": "products/"
+   }
+   ```
+
+2. Add the pipeline ID to a file in `config/load_groups/`.
+3. Regenerate the jobs (see below), commit, and deploy.
+
+A new load group also needs a trigger in each environment file if it should
+start automatically. `source.path` must be relative and cannot contain `..`.
+Generation fails if any environment cannot resolve it.
 
 ## Generation and CI
 
@@ -163,10 +191,10 @@ metadata change that is not regenerated fails the test suite.
 
 The GitHub Actions workflow in
 [ci.yml](../.github/workflows/ci.yml) runs the locked unit test, lint, type-check,
-and generator checks on pull requests and pushes to `main`. It also strictly
-validates the Databricks Bundle with non-secret placeholder variables. The
-workflow has read-only repository permissions and does not authenticate to,
-deploy to, or run resources in a Databricks workspace.
+and generator checks on pull requests and pushes to `main`. On `main` it also
+strictly validates the Databricks Bundle. The
+workflow has read-only repository permissions. Bundle validation authenticates
+to the `dev` workspace; nothing is deployed or run.
 
 Each task runs [run_pipeline.py](../jobs/run_pipeline.py). It loads the logical
 definition and the target's environment, resolves physical names, validates
@@ -271,10 +299,13 @@ explicitly.
 - **Deployed state:** the trigger is deployed paused, and `mode: development`
   pauses triggers too. Runs so far were started manually with
   `databricks bundle run load_group_customers_daily`.
-- **Root Bundle variables:** the standalone `bronze_ingestion` and
-  `bronze_autoloader` jobs have required variables, so every deploy of the
-  root Bundle must pass them. Reuse the deployed values to keep those jobs
-  unchanged.
+- **No table variables:** the root Bundle contains only generated load-group
+  jobs and needs no variables to deploy. The standalone Auto Loader job was
+  removed because the load group runs the same definition. The ordered-batch
+  job moved to [bronze_bundle](../bronze_bundle/databricks.yml). The next
+  deployment of each target deletes both old jobs; their tables, checkpoints,
+  and files stay.
+- **Test guide:** see [test-customers-load.md](./test-customers-load.md).
 - **Orders Bronze:** `orders_autoloader_ingest` writes `brz_orders` from
   `landing/orders/` with declared types, including `order_date` as `DATE`.
   It replaced the manually seeded `brz_orders` (string columns, no

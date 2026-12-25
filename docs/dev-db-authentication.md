@@ -25,7 +25,9 @@ Catalog administrator for only the access needed for your tasks:
 | Deploy or manage a Bundle job | Workspace access and the appropriate permissions to create or update the deployed job and its workspace files. To run an existing job, grant the applicable job run permission. |
 
 These are development requirements, not a request for production access.
-The Unity Catalog object names come from [dev.yaml](../config/environments/dev.yaml).
+The `alekscatalog` names are the ones used by the opt-in integration tests. Load-group
+jobs use the `framework_dev` names in [dev.yaml](../config/environments/dev.yaml); see
+[test-customers-load.md](./test-customers-load.md#before-you-start) for the access they need.
 Grant additional permissions only when a specific command or job requires them.
 
 ## Option A: refresh the profile with OAuth (recommended)
@@ -123,34 +125,15 @@ the command or by `DatabricksSession.builder.profile(...)`. Either authenticate
 the exact name the caller uses, or update the caller intentionally; do not
 assume one spelling is an alias for the other.
 
-Bundle validation also requires values for the job variables that have no
-defaults. This is separate from authentication. To validate structure only,
-you can use non-secret placeholder values like CI does:
+The root Bundle needs no variables. To validate it:
 
 ```powershell
-$bundleVars = @(
-  '--var', 'autoloader_source_path=/Volumes/ci/ci/validation',
-  '--var', 'autoloader_checkpoint_location=/Volumes/ci/ci/checkpoint',
-  '--var', 'autoloader_schema_location=/Volumes/ci/ci/schema',
-  '--var', 'autoloader_target_catalog=ci_catalog',
-  '--var', 'autoloader_target_schema=ci_schema',
-  '--var', 'autoloader_target_table=ci_autoloader',
-  '--var', 'bronze_source_path=/Volumes/ci/ci/input.csv',
-  '--var', 'bronze_target_catalog=ci_catalog',
-  '--var', 'bronze_target_schema=ci_schema',
-  '--var', 'bronze_target_table=ci_bronze',
-  '--var', 'bronze_state_table=ci_bronze_progress'
-)
-databricks bundle validate --profile DEV_DB -t dev @bundleVars
+databricks bundle validate --strict --profile DEV_DB -t dev
 ```
 
-These example values are for validation only. Before deploying or running jobs,
-replace them with approved development paths, catalog/schema names, and
-dedicated tables. The CI workflow uses these placeholders in its credentialed
-Bundle validation job, which runs only for pushes and manual dispatches on
-`main`; pull-request checks do not require Databricks credentials. See the
-[CI workflow](../.github/workflows/ci.yml) for the variable values and job
-conditions.
+The CI workflow runs the same check in a credentialed job, only for pushes and
+manual dispatches on `main`; pull-request checks do not require Databricks
+credentials. See the [CI workflow](../.github/workflows/ci.yml).
 
 ## References
 

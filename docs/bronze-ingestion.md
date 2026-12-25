@@ -30,16 +30,22 @@ retry, and recovery after a simulated post-write completion failure.
 
 ## Development Job
 
-The Bundle defines one unscheduled `bronze_ingestion` Job with a Python task
+The separate [Bronze Bundle](../bronze_bundle/databricks.yml) defines one
+unscheduled `bronze_ingestion` Job for development, with a Python task
 in [bronze_job.py](../jobs/bronze_job.py). The task loads a validated metadata
 template, applies the deployment's target catalog, schema, and table, validates
 the resolved definition again, and processes one caller-selected CSV path.
 The Lakeflow Job run ID is used as the Bronze provenance run ID. The default
 template is [customers-bronze-incremental.json](../config/metadata/examples/customers-bronze-incremental.json);
 choose another approved definition at deployment with the
-`bronze_definition_path` Bundle variable.
+`bronze_definition_path` Bundle variable, a path relative to the repository
+root.
 
-Set `bronze_source_path`, `bronze_target_catalog`, `bronze_target_schema`,
+Use this Job only when a caller selects each file. Tables that load landed
+files automatically belong in a [load group](./orchestration.md#add-a-table),
+which needs no Bundle variables.
+
+Set `bronze_target_catalog`, `bronze_target_schema`,
 `bronze_target_table`, and `bronze_state_table` as Bundle variables when
 validating, deploying, and running. The state table is created in the target
 schema and must be different from the Bronze target. Supply the `source_path`,
@@ -54,17 +60,21 @@ the placeholders with approved values:
 
 ```powershell
 $bundleVars = @(
-  '--var', 'bronze_source_path=<approved-initial-csv-path>',
   '--var', 'bronze_target_catalog=<dev-catalog>',
   '--var', 'bronze_target_schema=<dev-schema>',
   '--var', 'bronze_target_table=<dedicated-test-table>',
   '--var', 'bronze_state_table=<dedicated-state-table>'
 )
+Set-Location bronze_bundle
 databricks bundle validate --strict --profile DB_DEV @bundleVars
 databricks bundle deploy --profile DB_DEV @bundleVars
 databricks bundle run --profile DB_DEV @bundleVars --params 'source_path=<approved-initial-csv-path>,batch_id=batch-1,batch_sequence=1' bronze_ingestion
 databricks bundle run --profile DB_DEV @bundleVars --params 'source_path=<approved-next-csv-path>,batch_id=batch-2,batch_sequence=2' bronze_ingestion
 ```
+
+A copy deployed earlier from the root Bundle is deleted by the next root
+deployment. Its target and state tables stay, so the Job here continues the
+same stream when given the same tables.
 
 The Job limits itself to one concurrent run, but does not prevent other Jobs
 or writers from accessing the same table. Coordinate all writers externally.
@@ -170,9 +180,10 @@ path or metadata.
 
 ## Auto Loader file ingestion
 
-The optional [Auto Loader Job](../jobs/bronze_autoloader_job.py) uses
-[customers-bronze-autoloader.json](../config/metadata/examples/customers-bronze-autoloader.json)
-as a template. It discovers CSV, JSON, or Parquet files with a scheduled
+Auto Loader pipelines run as tasks of a generated load-group job; see
+[orchestration.md](./orchestration.md). An example definition is
+[customers-bronze-autoloader.json](../config/metadata/examples/customers-bronze-autoloader.json).
+The task discovers CSV, JSON, or Parquet files with an
 `availableNow` query, adds file and run provenance, and merges each non-empty
 micro-batch by the declared primary key. It is separate from caller-selected
 CSV batch ingestion and must use a dedicated target.
@@ -228,8 +239,9 @@ and downstream contracts that expect numbers fail. Declare types in
   error. Recover by resetting the schema location, checkpoint, and target
   together.
 
-Deployment supplies resolved landing, checkpoint, and schema locations as Job
-parameters. Checkpoint and schema locations must be distinct and durable. A
+The landing location is `<landing_root>/<source.path>`. The checkpoint and schema
+locations are `<storage_root>/<pipeline_id>/checkpoint` and `/schema`. All come
+from the [environment file](./orchestration.md#environments). Checkpoint and schema locations must be distinct and durable. A
 checkpoint identifies one pipeline/source/target stream: do not reset it
 independently of the target, and do not share it between pipelines or
 environments. The Job permits one concurrent run, but external writers must

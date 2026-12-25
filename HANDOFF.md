@@ -2,7 +2,20 @@
 
 ## Current checkpoint
 
-- Handoff updated 2026-12-20.
+- Handoff updated 2026-12-25.
+- **Table settings moved out of GitHub (2026-12-25, not deployed yet).** The
+  root Bundle now contains only generated load-group jobs and needs no
+  variables. The standalone Auto Loader job was removed, and the ordered-batch
+  job moved to `bronze_bundle/`. Environments define a `landing_root`, so a new
+  table needs only a definition and a load-group entry. Tests, lint, type
+  checks, and the generator check pass locally; `databricks bundle validate`
+  has not been run against the workspace.
+- **Staging and prod locations corrected.** Their environment files now use the
+  Terraform-managed `framework_staging.etl` and `framework_prod.etl`. They
+  previously pointed to `alekscatalog.aleksschema` and
+  `prod_catalog.prod_schema`. Data already loaded there is not migrated.
+- **Next:** deploy `dev`, then follow `docs/test-customers-load.md`.
+- The deployment notes below, up to 2026-12-20, describe the earlier state.
 - The repository owner reports that the Bundle was successfully deployed via
   GitHub Actions to `dev`, `staging`, and `prod`; the production environment
   paused for confirmation before proceeding. The production deployment

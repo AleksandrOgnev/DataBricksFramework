@@ -88,7 +88,7 @@
         "connection_ref": {
           "type": "string",
           "minLength": 1,
-          "description": "Non-secret reference resolved by an approved connector."
+          "description": "Non-secret reference resolved by an approved connector. The reserved value landing resolves source.path under the environment landing_root."
         },
         "database": {
           "type": "string"
@@ -101,7 +101,7 @@
         },
         "path": {
           "type": "string",
-          "description": "Environment-resolved path or governed volume reference; no embedded credentials."
+          "description": "Path relative to the environment landing_root when connection_ref is landing; otherwise an environment-resolved path or governed volume reference. No embedded credentials."
         },
         "columns": {
           "type": "array",

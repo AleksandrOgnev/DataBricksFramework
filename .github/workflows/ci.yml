@@ -72,16 +72,4 @@ jobs:
           test -n "$DATABRICKS_CLIENT_SECRET" || { echo "DATABRICKS_CLIENT_SECRET is not configured in the dev environment"; exit 1; }
 
       - name: Validate Bundle
-        run: >-
-          databricks bundle validate --strict -t dev
-          --var autoloader_source_path=/Volumes/ci/ci/validation
-          --var autoloader_checkpoint_location=/Volumes/ci/ci/checkpoint
-          --var autoloader_schema_location=/Volumes/ci/ci/schema
-          --var autoloader_target_catalog=ci_catalog
-          --var autoloader_target_schema=ci_schema
-          --var autoloader_target_table=ci_autoloader
-          --var bronze_source_path=/Volumes/ci/ci/input.csv
-          --var bronze_target_catalog=ci_catalog
-          --var bronze_target_schema=ci_schema
-          --var bronze_target_table=ci_bronze
-          --var bronze_state_table=ci_bronze_progress
+        run: databricks bundle validate --strict -t dev

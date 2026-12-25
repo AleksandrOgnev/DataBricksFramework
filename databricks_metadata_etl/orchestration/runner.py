@@ -184,10 +184,13 @@ def _execute(
     logger.info("Running pipeline %s into %s", definition.pipeline_id, target)
 
     if definition.target_layer == "bronze":
+        source_path = environment.source_location(
+            cast(Mapping[str, object], definition.document["source"])
+        )
         if definition.ingestion_mode == "autoloader":
             location = f"{environment.storage_root}/{definition.pipeline_id}"
             autoloader = AutoLoaderBronzeProcessor(
-                connector=AutoLoaderSourceConnector(path_resolver=environment.connection),
+                connector=AutoLoaderSourceConnector(path_resolver=lambda _: source_path),
                 quality=quality,
             ).process(
                 spark,
@@ -197,7 +200,7 @@ def _execute(
                 schema_location=f"{location}/schema",
             )
             return f"{autoloader.rows_written} rows processed", autoloader.quality
-        connector = CsvSourceConnector(path_resolver=environment.connection)
+        connector = CsvSourceConnector(path_resolver=lambda _: source_path)
         bronze = BronzeProcessor(
             connector_factory=SourceConnectorFactory({"csv": connector}), quality=quality
         ).process(spark, definition, run_id)

@@ -1,31 +1,30 @@
-# Staging environment on the DB_DEV workspace.
+# Staging environment on the Terraform-managed framework_staging catalog.
 # The file name matches the Databricks Bundle target.
 # Contains locations only; never credentials.
 name: staging
 
 schemas:
   example_catalog.bronze:
-    schema: alekscatalog.aleksschema
+    schema: framework_staging.etl
     table_prefix: brz_
   example_catalog.silver:
-    schema: alekscatalog.aleksschema
+    schema: framework_staging.etl
     table_prefix: slv_
   example_catalog.gold:
-    schema: alekscatalog.aleksschema
+    schema: framework_staging.etl
     table_prefix: gld_
 
-control_schema: alekscatalog.aleksschema
+control_schema: framework_staging.etl
 
-storage_root: /Volumes/alekscatalog/aleksschema/alexvolume/_framework
+storage_root: /Volumes/framework_staging/etl/files/_framework
 
-connections:
-  customer_landing_path: /Volumes/alekscatalog/aleksschema/alexvolume/landing/customers/
-  order_landing_path: /Volumes/alekscatalog/aleksschema/alexvolume/landing/orders/
+# File sources with connection_ref: landing read <landing_root>/<source.path>.
+landing_root: /Volumes/framework_staging/etl/files/landing
 
 triggers:
   customers_daily:
     file_arrival:
-      url: /Volumes/alekscatalog/aleksschema/alexvolume/landing/
+      url: /Volumes/framework_staging/etl/files/landing/
 
 job_settings:
   performance_target: PERFORMANCE_OPTIMIZED

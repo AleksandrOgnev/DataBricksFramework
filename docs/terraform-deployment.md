@@ -143,9 +143,9 @@ three-part volume name, and paths. Update the locations in:
 - `config/environments/prod.yaml`
 
 For each environment, use the output's `schema_name` for the layer mappings
-and `control_schema`; `framework_root` for `storage_root`; and the landing
-paths for `connections` and file-arrival triggers. Keep credentials out of
-these YAML files.
+and `control_schema`; `framework_root` for `storage_root`; and `volume_path`
+followed by `/landing` for `landing_root` and file-arrival triggers. Keep
+credentials out of these YAML files.
 
 Confirm that the dev, staging, and prod Bundle targets point to the existing
 shared workspace. If the targets already point to that workspace, only the

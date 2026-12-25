@@ -59,14 +59,11 @@ It authenticates with OAuth M2M through the `DATABRICKS_CLIENT_ID` and
 GitHub environment (`dev`, `staging`, `prod`) must also define:
 
 - Variable `DATABRICKS_HOST`.
-- Required variables: `AUTOLOADER_SOURCE_PATH`, `AUTOLOADER_CHECKPOINT_LOCATION`,
-  `AUTOLOADER_SCHEMA_LOCATION`, `AUTOLOADER_TARGET_CATALOG`,
-  `AUTOLOADER_TARGET_SCHEMA`, `AUTOLOADER_TARGET_TABLE`, `BRONZE_SOURCE_PATH`,
-  `BRONZE_TARGET_CATALOG`, `BRONZE_TARGET_SCHEMA`, `BRONZE_TARGET_TABLE`, and
-  `BRONZE_STATE_TABLE`.
-- Optional variables: `AUTOLOADER_DEFINITION_PATH`,
-  `AUTOLOADER_QUALITY_RESULTS_TABLE`, `BRONZE_DEFINITION_PATH`, and
-  `BRONZE_QUALITY_RESULTS_TABLE`. Leave them unset to use bundle defaults.
+
+No other variables are needed. Table settings come from `config/`; see
+[where each setting lives](./architecture.md#where-each-setting-lives). The
+earlier `AUTOLOADER_*` and `BRONZE_*` variables are no longer read and can be
+deleted from every GitHub environment.
 
 The repository owner confirmed that the `prod` environment has authorized
 required reviewers, prevents self-review, and restricts deployments to `main`
@@ -75,10 +72,9 @@ repository owner also confirmed that the `prod` environment supplies variables
 and secrets to deployment. The approval gate was exercised for the reported
 production deployment.
 
-Bundle-managed job names include the target, for example
-`dev-metadata-bronze-autoloader`, `staging-metadata-bronze-autoloader`, and
-`prod-metadata-bronze-autoloader`. Generated load-group jobs use the same
-`${bundle.target}-` prefix. Redeploy each target to apply a job-name change;
+Generated load-group job names include the target, for example
+`dev-load-group-customers_daily`. Development-mode targets (`dev` and
+`staging`) also add a `[dev <identity>]` prefix. Redeploy each target to apply a job-name change;
 this code change does not rename jobs in the workspace by itself.
 
 ## 1. Create protected GitHub environments
@@ -175,49 +171,23 @@ environment. To update the existing CI-owned dev deployment, use the same
 `dev` environment and the same CI service-principal credentials that own that
 deployment. Do not use a personal Databricks profile for this redeploy.
 
-In **Settings > Environments > dev > Environment variables**, configure these
-Bundle variables. Use a CI-specific target and checkpoint so the CI copy does
-not share writable state with a personal smoke-test job:
-
-| Variable | Value |
-| --- | --- |
-| `AUTOLOADER_SOURCE_PATH` | `/Volumes/framework_dev/etl/files/landing/customers/` |
-| `AUTOLOADER_CHECKPOINT_LOCATION` | `/Volumes/framework_dev/etl/files/_framework/ci_customers_autoloader/checkpoint` |
-| `AUTOLOADER_SCHEMA_LOCATION` | `/Volumes/framework_dev/etl/files/_framework/ci_customers_autoloader/schema` |
-| `AUTOLOADER_TARGET_CATALOG` | `framework_dev` |
-| `AUTOLOADER_TARGET_SCHEMA` | `etl` |
-| `AUTOLOADER_TARGET_TABLE` | `brz_customers_autoloader_ci_smoke` |
-| `BRONZE_SOURCE_PATH` | `/Volumes/framework_dev/etl/files/landing/customers/` |
-| `BRONZE_TARGET_CATALOG` | `framework_dev` |
-| `BRONZE_TARGET_SCHEMA` | `etl` |
-| `BRONZE_TARGET_TABLE` | `brz_customers_ci_batch_smoke` |
-| `BRONZE_STATE_TABLE` | `brz_customers_ci_batch_smoke_state` |
-
-The target tables must be unused and distinct from any personal test targets.
-Keep the checkpoint and schema locations separate and durable. These are
-non-secret values; do not change or copy credentials while configuring them.
-Keep `AUTOLOADER_DEFINITION_PATH` and `BRONZE_DEFINITION_PATH` unset to use the
-Bundle defaults. The workflow omits these overrides when unset, preserving
-the default workspace paths instead of passing empty strings. Quality-results
-table variables are optional and may remain unset.
-
-After the workflow change is merged to `main` and the `dev` variables are
-configured:
-
 1. Confirm the existing `DATABRICKS_CLIENT_ID` secret belongs to the CI service
    principal that owns the deployment. Never print or paste the secret value.
 2. Open **Actions > Deploy Databricks Bundle > Run workflow**, select branch
    `main` and environment `dev`, then start the workflow.
 3. Confirm **Validate bundle** and **Deploy bundle** both succeed. This updates
-   the CI-owned Bundle deployment; it does not start the Auto Loader job.
-4. In Databricks Jobs, inspect the CI-owned `dev-metadata-bronze-autoloader`
-   task parameters and confirm the Volume source, checkpoint, schema, and
-   target values before manually running it.
+   the CI-owned Bundle deployment; it does not start any job.
+4. Test it with [test-customers-load.md](./test-customers-load.md).
 
-Do not run the old CI job while its parameters are empty or point at the former
-catalog. Bundle deployments are identity-scoped in development mode, so a
-redeploy with a personal profile can create or update a different copy rather
-than repairing the CI-owned one.
+The first deployment after the table variables were removed deletes the
+standalone `metadata-bronze-autoloader` and `metadata-bronze-ingestion` jobs
+from the target. Their tables, checkpoints, and files stay. Drop smoke-test
+tables such as `brz_customers_autoloader_ci_smoke` separately if they are no
+longer needed.
+
+Bundle deployments are identity-scoped in development mode, so a redeploy with
+a personal profile creates or updates a different copy. Both copies use the
+same tables and checkpoints: run only one of them.
 
 The separate AWS OIDC workflow also uses GitHub environment variables for its
 role ARN and AWS region. It obtains short-lived AWS credentials through
@@ -281,7 +251,9 @@ integrations.
       review and approval.
 - [x] Complete a manual Bundle deployment to `prod`; the approval gate was
       exercised and the deployment succeeded.
-- [ ] Verify Bundle deployment environment variables and workspace access.
+- [x] Stop reading table settings from GitHub variables in the deploy workflow.
+- [ ] Deploy `dev` and complete [test-customers-load.md](./test-customers-load.md).
+- [ ] Delete the unused `AUTOLOADER_*` and `BRONZE_*` GitHub variables.
 
 ## References
 

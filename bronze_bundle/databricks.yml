@@ -1,0 +1,87 @@
+# Standalone ordered-batch Bronze job for development. Each run needs a caller-
+# supplied file, batch ID, and sequence, so it cannot run in a load group.
+# Tables loaded on a trigger belong in config/load_groups instead.
+bundle:
+  name: DB-Bronze
+
+sync:
+  paths:
+    - ..
+  exclude:
+    - ../.github/**
+    - ../.vscode/**
+    - "../**/__pycache__/**"
+    - ../databricks_metadata_etl.egg-info/**
+    - ../docs/**
+    - ../resources/**
+    - ../tests/**
+    - "../*.bak"
+    - ../uv.lock
+
+variables:
+  bronze_target_catalog:
+    description: Approved development target catalog.
+  bronze_target_schema:
+    description: Approved development target schema.
+  bronze_target_table:
+    description: Dedicated development target table.
+  bronze_state_table:
+    description: Dedicated development batch-progress table in the target schema.
+  bronze_definition_path:
+    description: Pipeline definition path relative to the bundle root.
+    default: config/metadata/examples/customers-bronze-incremental.json
+  bronze_quality_results_table:
+    description: Optional three-part quality-results table for ordered batch rules.
+    default: ""
+
+resources:
+  jobs:
+    bronze_ingestion:
+      name: metadata-bronze-ingestion
+      max_concurrent_runs: 1
+      parameters:
+        - name: source_path
+          default: ""
+        - name: batch_id
+          default: ""
+        - name: batch_sequence
+          default: ""
+      tasks:
+        - task_key: bronze_batch
+          environment_key: bronze
+          spark_python_task:
+            python_file: ../jobs/bronze_job.py
+            parameters:
+              - --schema-path
+              - ${workspace.file_path}/config/metadata/schemas/pipeline-definition.schema.json
+              - --definition-path
+              - ${workspace.file_path}/${var.bronze_definition_path}
+              - --source-path
+              - "{{job.parameters.source_path}}"
+              - --catalog
+              - ${var.bronze_target_catalog}
+              - --target-schema
+              - ${var.bronze_target_schema}
+              - --table
+              - ${var.bronze_target_table}
+              - --state-table
+              - ${var.bronze_state_table}
+              - --batch-id
+              - "{{job.parameters.batch_id}}"
+              - --sequence
+              - "{{job.parameters.batch_sequence}}"
+              - --run-id
+              - "{{job.run_id}}"
+              - --quality-results-table
+              - ${var.bronze_quality_results_table}
+      environments:
+        - environment_key: bronze
+          spec:
+            environment_version: "5"
+            dependencies:
+              - ${workspace.file_path}
+
+targets:
+  dev:
+    mode: development
+    default: true

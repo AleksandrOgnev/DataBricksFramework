@@ -2,7 +2,7 @@
   "metadata_schema_version": "1.0",
   "pipeline": {
     "id": "orders_autoloader_ingest",
-    "definition_version": "1.0.0",
+    "definition_version": "1.1.0",
     "name": "Order Auto Loader ingestion",
     "description": "Discover and merge incremental dated order CSV files into Bronze.",
     "owner": "data-platform",
@@ -12,8 +12,8 @@
   "source": {
     "id": "order_landing",
     "type": "csv",
-    "connection_ref": "order_landing_path",
-    "path": "<environment-resolved-landing-path>",
+    "connection_ref": "landing",
+    "path": "orders/",
     "columns": [
       {"name": "customer_id", "type": "string"},
       {"name": "order_id", "type": "long"},

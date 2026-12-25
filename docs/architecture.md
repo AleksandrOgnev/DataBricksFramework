@@ -176,6 +176,26 @@ execution paths.
 | Quality | Rule ID/type, columns, parameters, severity, threshold, action (fail, warn, quarantine), and optional reference-data dependency. |
 | Operational | Run ID, pipeline/version, code revision, job/task references, start/end timestamps, status, source/target counts, insert/update/reject counts, watermark before/after, and sanitized error summary. |
 
+### Where each setting lives
+
+Table settings are metadata and live in Git. They are never GitHub or Bundle
+variables, so adding a table does not change the deployment workflow.
+
+| Setting | Location |
+|---|---|
+| Table, keys, load mode, columns, landing subfolder, quality rules | Pipeline definition in `config/metadata/` |
+| Catalog, schema, landing root, storage root, triggers | `config/environments/<target>.yaml` |
+| Which tables run together | `config/load_groups/<group>.yaml` |
+| Checkpoint, schema location, and progress table | Derived from the environment and pipeline ID |
+| Values that change every run (batch file, batch ID) | Job run parameters |
+| Databricks host and deployment credentials | GitHub environment |
+
+The deployed job reads these files directly. The `pipeline_definitions` and
+`pipeline_assignments` tables are designed but not used yet. Add them when
+tables must be switched on or off without a deployment, or when the active
+configuration must be queryable in SQL. CI should publish them from Git; do
+not edit them by hand.
+
 ### Design rules
 
 - Treat metadata as a versioned contract. Add a schema version and migration
