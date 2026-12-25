@@ -55,6 +55,35 @@ jobs:
       - name: Install Databricks CLI
         uses: databricks/setup-cli@main
 
+      - name: Validate required Bundle variables
+        run: |
+          required_vars=(
+            BUNDLE_VAR_autoloader_source_path
+            BUNDLE_VAR_autoloader_checkpoint_location
+            BUNDLE_VAR_autoloader_schema_location
+            BUNDLE_VAR_autoloader_target_catalog
+            BUNDLE_VAR_autoloader_target_schema
+            BUNDLE_VAR_autoloader_target_table
+            BUNDLE_VAR_bronze_source_path
+            BUNDLE_VAR_bronze_target_catalog
+            BUNDLE_VAR_bronze_target_schema
+            BUNDLE_VAR_bronze_target_table
+            BUNDLE_VAR_bronze_state_table
+          )
+
+          missing=()
+          for name in "${required_vars[@]}"; do
+            if [[ -z "${!name:-}" ]]; then
+              missing+=("$name")
+            fi
+          done
+
+          if (( ${#missing[@]} > 0 )); then
+            printf 'Missing required GitHub environment variables:\n' >&2
+            printf '  %s\n' "${missing[@]}" >&2
+            exit 1
+          fi
+
       - name: Set optional definition paths
         env:
           AUTOLOADER_DEFINITION_PATH: ${{ vars.AUTOLOADER_DEFINITION_PATH }}
